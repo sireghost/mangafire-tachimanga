@@ -38,13 +38,16 @@ The signed JAR was loaded against the public Tachimanga host interfaces and mode
 
 The `dist` folder contains the signed APK and JAR for each built version. A GitHub release can host the APK for convenient online download. Keep the `.signing` folder private because future updates must use the same signing identity. Tachimanga builds may still require importing each downloaded APK through its Extensions screen, depending on whether that build supports a custom extension repository.
 
-This repository includes `index.pb` in Tachimanga's extension repository format. After publishing, add the raw GitHub URL ending in `/index.pb` to Tachimanga's extension repositories. Future APK versions can then be discovered from the repository instead of being copied through USB.
+This repository includes Tachimanga's compressed `index.pb` and JSON `index.min.json` extension repository formats. Add either raw GitHub URL to Tachimanga's extension repositories. Future APK versions can then be discovered from the repository instead of being copied through USB.
 
 Published repository  
 <https://github.com/sireghost/mangafire-tachimanga>
 
 Tachimanga repository URL  
 <https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/master/index.pb>
+
+JSON fallback URL  
+<https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/master/index.min.json>
 
 ## Build and test on Windows
 

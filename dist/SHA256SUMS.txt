@@ -1,2 +1,2 @@
-94e9c850a58c29a1721f5aa2b115ef7ae004b19f56f2385bae8a145a784fa975  tachiyomi-all.mangafireweb-v1.6.3.jar
-a7cc4ddce9fc1bb8c3d8385268d6eb0fa38644528b9c4321384bc6b1c9e1d1c8  tachiyomi-all.mangafireweb-v1.6.3.apk
+98667953d285120361d52938fecb33004acf3990a8255cbf68caf26359e0327e  tachiyomi-all.mangafireweb-v1.6.4.jar
+55d17b033d9633df1f49fc78022126be3b40789f19791c523dae8f4fcd073f32  tachiyomi-all.mangafireweb-v1.6.4.apk

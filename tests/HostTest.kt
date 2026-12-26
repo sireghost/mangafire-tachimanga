@@ -23,7 +23,7 @@ import java.io.IOException
 import java.util.TimeZone
 
 private const val path = "/title/ab12-example"
-private const val cover = "https://s.mfcdn.nl/images/poster/example.webp?mf_cover=1.6.3"
+private const val cover = "https://mfcdn.nl/images/poster/example.webp?mf_cover=1.6.4"
 private const val pageBase = "https://k99.mfcdn1.xyz/mf/test-page-"
 
 private class Playback : Browser {

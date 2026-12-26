@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.4
+
+- Route full-size covers through MangaFire's canonical CDN host so Tachimanga receives a new cache key instead of an older 100×150 thumbnail entry.
+
 ## 1.6.3
 
 - Use MangaFire's full-size poster URL for catalog and title covers.

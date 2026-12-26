@@ -14,12 +14,15 @@ function makeMangaFireReader(options) {
     const error = message => ({ state: 'error', message });
     const flag = el => (attr(one('img.flag', el), 'src').split('/').pop() || '').split('.')[0];
     // MangaFire's catalog deliberately sends a 100x150 poster. Prefer the
-    // full poster URL and add a versioned query so Tachimanga does not keep a
-    // previously cached thumbnail after an extension upgrade.
+    // full poster URL, switch to the canonical CDN host, and add a versioned
+    // query so Tachimanga does not keep a previously cached thumbnail after an
+    // extension upgrade.
     const highResolutionCover = url => {
-        const full = String(url || '').replace(/@\d+(?=\.[a-z0-9]+(?:[?#]|$))/i, '');
+        const full = String(url || '')
+            .replace(/@\d+(?=\.[a-z0-9]+(?:[?#]|$))/i, '')
+            .replace(/^https:\/\/s\.mfcdn\.nl\b/i, 'https://mfcdn.nl');
         if (!full) return '';
-        return full + (full.includes('?') ? '&' : '?') + 'mf_cover=1.6.3';
+        return full + (full.includes('?') ? '&' : '?') + 'mf_cover=1.6.4';
     };
     const cover = el => {
         const img = one('img:not(.flag)', el);

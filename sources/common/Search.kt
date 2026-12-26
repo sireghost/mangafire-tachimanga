@@ -41,6 +41,7 @@ internal class Options(id: Long) {
     val edition: String get() = if (SERIES == "series") saved.getString("edition", null)
         ?.takeIf { it in editions.values }.orEmpty() else ""
     val showEdition: Boolean get() = SERIES == "series" && saved.getBoolean("show_edition", true)
+    val mergeTitles: Boolean get() = SERIES == "series" && saved.getBoolean("merge_titles", false)
 
     fun populate(screen: PreferenceScreen) {
         fun choice(id: String, label: String, help: String, choices: Map<String, String>) {
@@ -73,6 +74,7 @@ internal class Options(id: Long) {
         if (SERIES == "series") {
             choice("edition", "Preferred edition", "Break ties between exact matches. Searching for an edition takes priority.", editions)
             toggle("show_edition", "Show edition labels", "Use the title’s official or fan edition label when a chapter has no group.", true)
+            toggle("merge_titles", "Merge title variants", "Combine matching official, fan and alternate editions into one chapter list. Refresh after changing this.", false)
             toggle("web_view", "Use WebView", "Use the site's rendered pages if direct HTML loading fails. This may be slower.", false)
         } else {
             toggle("full_covers", "Full-size covers", "Prefer the original cover where available. Turn off to reduce image traffic.", true)
@@ -96,6 +98,18 @@ internal fun normalizedTitle(value: String): String {
 }
 internal fun matchKey(value: String) = Normalizer.normalize(normalizedTitle(value), Normalizer.Form.NFKC)
     .lowercase(Locale.ROOT).replace(punctuation, "")
+
+private val variantPunctuation = Regex("[^\\p{L}\\p{M}\\p{N}]+")
+private fun singularToken(token: String): String = when {
+    token.length > 4 && token.endsWith("ies") -> token.dropLast(3) + "y"
+    token.length > 4 && token.endsWith("s") -> token.dropLast(1)
+    else -> token
+}
+
+internal fun variantKey(value: String): String = Normalizer.normalize(normalizedTitle(value), Normalizer.Form.NFKC)
+    .lowercase(Locale.ROOT).replace("'s", "").replace("’s", "").replace('’', ' ')
+    .split(variantPunctuation).map(::singularToken).filter { it.isNotBlank() && it != "the" }
+    .joinToString(" ")
 
 // ToonGod indexes typographic and straight apostrophes separately. Don't
 // rewrite quotation marks that are not part of a word.

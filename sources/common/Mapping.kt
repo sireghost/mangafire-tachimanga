@@ -11,6 +11,7 @@ import java.util.Calendar
 import java.util.Locale
 
 private val route = Regex("""/$SERIES/([^/\\?#]+)(?:/([^/\\?#]+))?/?""")
+private const val MERGED_PREFIX = "merged:"
 private val invalid = Regex("""(?i)%2f|%5c|%2e|[\x00-\x20\\]""")
 private fun segments(input: String): List<String>? {
     val raw = input.substringBefore('?').substringBefore('#')
@@ -31,6 +32,17 @@ private fun segments(input: String): List<String>? {
 internal fun titlePath(input: String): String? {
     val parts = segments(input) ?: return null
     return "/$SERIES/${parts[1]}" + if (IS_COMIX) "" else "/"
+}
+
+internal fun mergedTitleUrl(paths: List<String>): String? {
+    val valid = paths.mapNotNull { titlePath(it) }.distinct()
+    return valid.takeIf { it.size >= 2 }?.joinToString("|", prefix = MERGED_PREFIX)
+}
+
+internal fun mergedTitlePaths(input: String): List<String>? {
+    if (!input.startsWith(MERGED_PREFIX)) return null
+    val values = input.removePrefix(MERGED_PREFIX).split('|').mapNotNull { titlePath(it) }.distinct()
+    return values.takeIf { it.size >= 2 }
 }
 internal fun chapterPath(input: String, parent: String? = null): String? {
     val parts = segments(input) ?: return null

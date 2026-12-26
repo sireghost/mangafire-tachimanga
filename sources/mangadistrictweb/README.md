@@ -18,9 +18,12 @@ Use **Popular**, **Latest**, or a title search. You can paste a MangaDistrict se
 | Exact matches first | On | Ignores common edition tags when searching and ranks exact title matches first on the first results page. Explicit sorting keeps the site's order. |
 | Preferred edition | Website order | Ranks official, uncensored or fan editions first among otherwise matching titles. A label in the search term takes priority. All matching editions remain available. |
 | Show edition labels | On | When no group is listed for a chapter, shows an official, fan or unofficial edition label if the site explicitly names it in the title. Unmarked chapters stay unlabeled. |
+| Merge title variants | Off | Combines matching official, fan and alternate series entries into one chapter list. Each chapter keeps its scanlator or edition label. |
 | Use WebView | Off | Switch on if direct HTML loading fails. Rendering the site may take longer. |
 
 MangaDistrict can list editions as separate series. Check the edition and chapter numbers before confirming [a migration](https://tachimanga.app/help/guides/source-migration.html). The source preserves distinct release links, including chapters with the same number. A listing repeated on the same results page appears once.
+
+Turn on **Merge title variants** to combine matching entries such as an official title and an unofficial or alternate title. The setting groups results with the same normalized title words, then fetches each series page and keeps every distinct chapter link. Scanlators stay attached to their chapters. Leave it off when the site uses similar names for genuinely different series. Refresh the title after changing the setting. Existing downloads and progress remain tied to their original chapter links, so back up before enabling it.
 
 ## Reading and updates
 

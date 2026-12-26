@@ -1,5 +1,11 @@
 # Changelog
 
+## MangaDistrict Web 1.6.2
+
+- Add the opt-in **Merge title variants** setting. Matching official, fan and alternate MangaDistrict series are combined into one chapter list.
+- Keep every distinct chapter URL and preserve scanlator names. Edition labels are used when the site supplies them.
+- Keep the setting off by default because existing downloads and reading progress remain tied to their original chapter URLs.
+
 ## Comix Web, MangaDistrict Web and ToonGod Web 1.6.1
 
 - Add three separately installable English extensions to the existing store. Keep MangaFire Web 1.6.11 and its seven source IDs unchanged.

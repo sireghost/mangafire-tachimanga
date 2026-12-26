@@ -28,14 +28,28 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
     var status = 200
     var retryAfter: String? = null
     val before = WebView.visited.size
+    val officialSeries = series.replace("/series/river/", "/series/river-official/")
+        .replace("The River", "River Sisters (Official)")
+    val variantSeries = series.replace("/series/river/", "/series/river-alt/")
+        .replace("The River", "The River's Sister")
+    val variantCatalog = catalog
+        .replace("/series/other/", "/series/river-official/")
+        .replace(">Other<", ">River Sisters (Official)<")
+        .replace("/series/river/", "/series/river-alt/")
+        .replace(">The River<", ">The River's Sister<")
     TransportFixture.reply = { incoming ->
         check(incoming.method == "GET" && incoming.header("Referer") == "$home/")
         check(incoming.url.host == "mangadistrict.com")
         requests.add(incoming.url)
         val final = redirect?.let { incoming.newBuilder().url(it).build() } ?: incoming
+        val body = when {
+            incoming.url.encodedPath.startsWith("/series/river-official") -> officialSeries
+            incoming.url.encodedPath.startsWith("/series/river-alt") -> variantSeries
+            else -> html
+        }
         Response.Builder().request(final).protocol(Protocol.HTTP_1_1).code(status).message("Test")
             .apply { retryAfter?.let { header("Retry-After", it) } }
-            .body(html.toResponseBody()).build()
+            .body(body.toResponseBody()).build()
     }
     check(prefs.getValue("web_view").currentValue == false)
     check(prefs.getValue("rank").currentValue == true && prefs.getValue("rating").currentValue == "all")
@@ -104,6 +118,18 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
     html = "<main>No matches found. Try a different search.</main>"
     val empty = source.getSearchManga(1, "Unknown", FilterList())
     check(empty.mangas.isEmpty() && !empty.hasNextPage)
+    prefs.change("merge_titles", true)
+    html = variantCatalog
+    val merged = source.getSearchManga(1, "River Sister", FilterList())
+    check(merged.mangas.size == 1 && merged.mangas.single().title == "River Sisters")
+    check(merged.mangas.single().url == "merged:/series/river-official/|/series/river-alt/")
+    html = series
+    val mergedUpdate = source.getMangaUpdate(merged.mangas.single(), emptyList(), true, true)
+    check(mergedUpdate.chapters.size == 8)
+    check(mergedUpdate.chapters.count { it.scanlator == "Official edition" } == 3)
+    check(mergedUpdate.chapters.any { it.scanlator == "Example Scans" })
+    check(source.getMangaUrl(merged.mangas.single()) == "$home/series/river-official/")
+    prefs.change("merge_titles", false)
     html = "<main>Unexpected layout</main>"
     rejects("catalog") { source.getLatestUpdates(1) }
     println("Passed MangaDistrict settings, filter combinations, edition tags, covers, duplicate cards and empty results.")

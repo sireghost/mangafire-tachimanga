@@ -43,6 +43,24 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
     private fun request(operation: String) = JSONObject().put("action", operation).put("fullCovers", saved.fullCovers)
         .apply { if (operation == "series" && saved.showAliases) put("showAliases", true) }
 
+    private fun mergeVariants(items: List<SManga>): List<SManga> {
+        if (!saved.mergeTitles || SERIES != "series") return items
+        val groups = linkedMapOf<String, MutableList<SManga>>()
+        items.forEach { item -> groups.getOrPut(variantKey(item.title)) { mutableListOf() }.add(item) }
+        return groups.values.flatMap { group ->
+            if (group.size < 2) group else {
+                val mergedUrl = mergedTitleUrl(group.map { it.url }) ?: return@flatMap group
+                val title = group.map { normalizedTitle(it.title) }.minBy { it.length }
+                listOf(SManga.create().apply {
+                    url = mergedUrl
+                    this.title = title
+                    thumbnail_url = group.firstOrNull { !it.thumbnail_url.isNullOrBlank() }?.thumbnail_url
+                    initialized = false
+                })
+            }
+        }
+    }
+
     override suspend fun getPopularManga(page: Int) =
         browse(page, "", FilterList(), if (IS_COMIX) "views_30d:desc" else "views")
 
@@ -112,24 +130,28 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
             alias.isNotEmpty() -> rows.sortedBy { if (hasAlias(it)) 0 else 1 }
             else -> rows
         }
-        val results = ordered.map { mapTitle(it, false) }.distinctBy { it.url }
+        val results = mergeVariants(ordered.map { mapTitle(it, false) }.distinctBy { it.url })
         return MangasPage(results, alternate == null && results.isNotEmpty() && response.optBoolean("next"))
     }
 
     override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean,
                                         fetchChapters: Boolean): SMangaUpdate {
         if (!fetchChapters && !fetchDetails) return SMangaUpdate(manga, chapters)
-        val path = titlePath(manga.url) ?: throw IOException("Invalid $name title address.")
+        val mergedPaths = mergedTitlePaths(manga.url)
+        val path = if (mergedPaths == null) titlePath(manga.url) else null
+        if (mergedPaths == null && path == null) throw IOException("Invalid $name title address.")
+        if (mergedPaths != null) return updateMergedTitle(manga, chapters, fetchDetails, fetchChapters, mergedPaths)
+        val regularPath = path ?: throw IOException("Invalid $name title address.")
         val options = request("series").put("chapters", fetchChapters)
         if (IS_COMIX && fetchChapters && chapters.isNotEmpty()) options.put("savedCount", chapters.size)
         val now = System.currentTimeMillis()
         val merge = saved.merge
         val reuse = fetchChapters && saved.fast && !merge
-        val stamp = if (reuse) checkedHistory(chapters, path, now) else null
+        val stamp = if (reuse) checkedHistory(chapters, regularPath, now) else null
         if (stamp != null) {
             options.put("previous", JSONArray(chapters.take(80).map { it.url })).put("previousCount", chapters.size)
         }
-        val url = baseUrl + path
+        val url = baseUrl + regularPath
         var payload = browser.read(url, options)
         val cut = payload.optInt("resume")
         if (stamp != null && cut in 20 until chapters.size && cut <= 80) {
@@ -145,7 +167,7 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
             }
         }
         val info = payload.getJSONObject("info")
-        if (titlePath(info.getString("url")) != path) throw IOException("Unexpected $name series change.")
+        if (titlePath(info.getString("url")) != regularPath) throw IOException("Unexpected $name series change.")
         val details = if (fetchDetails) mapTitle(info, true) else manga
         if (!fetchChapters) return SMangaUpdate(details, chapters)
         val list = payload.getJSONArray("chapters")
@@ -154,7 +176,7 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
             throw IOException("$name returned no releases for this saved title. Please retry.")
         val edition = if (saved.showEdition) editionLabel(info.getString("title")) else null
         val current = (0 until list.length()).map {
-            mapChapter(list.getJSONObject(it), path, dates).apply {
+            mapChapter(list.getJSONObject(it), regularPath, dates).apply {
                 if (scanlator == null && edition != null) scanlator = edition
             }
         }
@@ -177,6 +199,45 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
         return SMangaUpdate(details, visible)
     }
 
+    private suspend fun updateMergedTitle(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean,
+                                          fetchChapters: Boolean, paths: List<String>): SMangaUpdate {
+        val payloads = paths.map { browser.read(baseUrl + it, request("series").put("chapters", fetchChapters)) }
+        payloads.forEachIndexed { index, payload ->
+            if (titlePath(payload.getJSONObject("info").getString("url")) != paths[index])
+                throw IOException("Unexpected $name series change.")
+        }
+        val details = if (!fetchDetails) manga else {
+            val mapped = payloads.map { mapTitle(it.getJSONObject("info"), true) }
+            SManga.create().apply {
+                url = manga.url
+                title = manga.title
+                thumbnail_url = manga.thumbnail_url ?: mapped.firstOrNull { !it.thumbnail_url.isNullOrBlank() }?.thumbnail_url
+                author = mapped.mapNotNull { it.author?.takeIf(String::isNotBlank) }.distinct().joinToString(", ").ifBlank { null }
+                artist = mapped.mapNotNull { it.artist?.takeIf(String::isNotBlank) }.distinct().joinToString(", ").ifBlank { null }
+                genre = mapped.mapNotNull { it.genre?.takeIf(String::isNotBlank) }.flatMap { it.split(", ") }
+                    .map(String::trim).filter(String::isNotBlank).distinct().joinToString(", ").ifBlank { null }
+                description = mapped.mapNotNull { it.description?.takeIf(String::isNotBlank) }.distinct().joinToString("\n\n").ifBlank { null }
+                status = mapped.map { it.status }.firstOrNull { it != SManga.UNKNOWN } ?: SManga.UNKNOWN
+                initialized = true
+            }
+        }
+        if (!fetchChapters) return SMangaUpdate(details, chapters)
+        val now = System.currentTimeMillis()
+        val current = payloads.flatMap { payload ->
+            val info = payload.getJSONObject("info")
+            val path = titlePath(info.getString("url")) ?: throw IOException("Invalid $name title address.")
+            val edition = if (saved.showEdition) editionLabel(info.getString("title")) else null
+            val list = payload.optJSONArray("chapters") ?: JSONArray()
+            (0 until list.length()).map { index ->
+                mapChapter(list.getJSONObject(index), path, ChapterDates(now)).apply {
+                    if (scanlator == null && edition != null) scanlator = edition
+                }
+            }
+        }.distinctBy { it.url }
+        if (current.isEmpty() && chapters.isNotEmpty()) throw IOException("$name returned no releases for this saved title. Please retry.")
+        return SMangaUpdate(details, current)
+    }
+
     override suspend fun getPageList(chapter: SChapter): List<Page> {
         val path = chapterPath(chapter.url) ?: throw IOException("Invalid $name chapter address.")
         val url = baseUrl + path
@@ -191,7 +252,7 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
         }
     }
 
-    override fun getMangaUrl(manga: SManga) = baseUrl + (titlePath(manga.url) ?: "/$ARCHIVE/")
+    override fun getMangaUrl(manga: SManga) = baseUrl + (mergedTitlePaths(manga.url)?.firstOrNull() ?: titlePath(manga.url) ?: "/$ARCHIVE/")
     override fun getChapterUrl(chapter: SChapter) = baseUrl + chapterPath(chapter.url).orEmpty()
 
     @Suppress("unused")

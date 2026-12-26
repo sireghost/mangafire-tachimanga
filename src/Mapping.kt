@@ -15,6 +15,7 @@ private val seriesLink = Regex("""(/title/[A-Za-z0-9]+(?:-[^/?#\\]+)?)(?:/chapte
 private val chapterLink = Regex("""(/title/[A-Za-z0-9]+(?:-[^/?#\\]+)?)/chapter/[A-Za-z0-9_-]+/?""")
 private val cdn = Regex("""(?:[a-z0-9-]+\.)*mfcdn\d*\.(?:nl|xyz)""")
 internal const val COVER_VARIANT = "?mf_cover=1.6.5"
+private const val MERGED_PREFIX = "merged:"
 
 internal fun seriesPath(input: String): String? {
     val path = when {
@@ -29,7 +30,29 @@ internal fun seriesPath(input: String): String? {
     return seriesLink.matchEntire(path)?.groupValues?.get(1)
 }
 
+internal fun mergedSeriesUrl(paths: List<String>): String? {
+    val valid = paths.mapNotNull(::seriesPath).distinct()
+    return valid.takeIf { it.size >= 2 }?.joinToString("|", prefix = MERGED_PREFIX)
+}
+
+internal fun mergedSeriesPaths(input: String): List<String>? {
+    if (!input.startsWith(MERGED_PREFIX)) return null
+    val paths = input.removePrefix(MERGED_PREFIX).split('|').mapNotNull(::seriesPath).distinct()
+    return paths.takeIf { it.size >= 2 }
+}
+
 internal fun mangaPath(input: String): String? = seriesPath(input)?.plus(COVER_VARIANT)
+
+internal fun editionScanlator(scanlator: String?, edition: String?): String? {
+    val group = scanlator?.trim().orEmpty()
+    val label = edition?.trim().orEmpty()
+    if (label.isBlank()) return group.ifBlank { null }
+    if (group.isBlank() || group.equals(label, true)) return label
+    val base = label.substringBefore(" · ")
+    if (group.equals(base, true)) return label
+    if (group.startsWith("$base · ", true)) return label + group.substring(base.length)
+    return "$label · $group"
+}
 
 internal fun validChapter(path: String, parent: String? = null): Boolean {
     val series = chapterLink.matchEntire(path)?.groupValues?.get(1) ?: return false

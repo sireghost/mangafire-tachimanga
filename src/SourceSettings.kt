@@ -12,6 +12,7 @@ import uy.kohesive.injekt.api.get
 private const val RATING = "content_rating"
 private const val VOLUMES = "prefer_volumes"
 private const val MERGE = "merge_duplicates"
+private const val MERGE_TITLES = "merge_title_variants"
 private const val OFFICIAL = "prefer_official"
 private const val FAST = "fast_refresh"
 private const val RETRY = "targeted_search"
@@ -46,6 +47,7 @@ internal class SourceSettings(sourceId: Long) {
     val rating: String
         get() = saved.getString(RATING, ALL_RATINGS)?.takeIf { it in contentRatings.values } ?: ALL_RATINGS
     val targetedSearch: Boolean get() = saved.getBoolean(RETRY, true)
+    val mergeTitles: Boolean get() = saved.getBoolean(MERGE_TITLES, false)
 
     fun chapters() = ChapterOptions(
         volumes = saved.getBoolean(VOLUMES, false),
@@ -77,6 +79,8 @@ internal class SourceSettings(sourceId: Long) {
             "After refresh, show chapters with a volume label. Keep all chapters if none have a volume.")
         toggle(MERGE, "Merge duplicate chapters",
             "After refresh, keep one release when official and unofficial versions share a chapter number.")
+        toggle(MERGE_TITLES, "Merge title variants",
+            "After refresh, combine matching official, uncensored and alternate editions into one title.")
         toggle(OFFICIAL, "Prefer official chapters",
             "When merging, choose official releases first. Off prefers unofficial releases.")
         toggle(FAST, "Fast chapter refresh",

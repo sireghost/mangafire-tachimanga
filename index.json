@@ -12,13 +12,13 @@
         "name": "MangaFire Web",
         "packageName": "eu.kanade.tachiyomi.extension.all.mangafireweb",
         "resources": {
-          "apkUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/v1.6.11/tachiyomi-all.mangafireweb-v1.6.11.apk",
+          "apkUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/v1.6.12/tachiyomi-all.mangafireweb-v1.6.12.apk",
           "iconUrl": "https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/master/art/mangafire-web.png",
-          "jarUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/v1.6.11/tachiyomi-all.mangafireweb-v1.6.11.jar"
+          "jarUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/v1.6.12/tachiyomi-all.mangafireweb-v1.6.12.jar"
         },
         "extensionLib": "1.6",
-        "versionCode": "106011",
-        "versionName": "1.6.11",
+        "versionCode": "106012",
+        "versionName": "1.6.12",
         "contentWarning": "CONTENT_WARNING_MIXED",
         "sources": [
           {

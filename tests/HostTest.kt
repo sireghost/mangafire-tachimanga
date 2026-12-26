@@ -171,11 +171,11 @@ private suspend fun checkSettings(app: Application, factory: SourceFactory) {
         return screen
     }
     val controls = screen(source).preferences.associateBy { it.key }
-    check(controls.size == 6 && controls.values.all { it.isVisible && it.title.isNotBlank() && it.summary.isNotBlank() })
+    check(controls.size == 7 && controls.values.all { it.isVisible && it.title.isNotBlank() && it.summary.isNotBlank() })
     val rating = controls.getValue("content_rating") as ListPreference
     check(rating.entries.size == 7 && rating.entryValues.size == rating.entries.size)
     check(rating.currentValue == ALL_RATINGS)
-    check(controls.values.filterIsInstance<SwitchPreferenceCompat>().size == 5)
+    check(controls.values.filterIsInstance<SwitchPreferenceCompat>().size == 6)
     fun change(key: String, value: Any) {
         val pref = controls.getValue(key)
         check(pref.callChangeListener(value))
@@ -183,6 +183,7 @@ private suspend fun checkSettings(app: Application, factory: SourceFactory) {
         check(pref.currentValue == value)
     }
     check(controls.getValue("merge_duplicates").currentValue == false)
+    check(controls.getValue("merge_title_variants").currentValue == false)
     check(controls.getValue("prefer_volumes").currentValue == false)
     check(controls.getValue("fast_refresh").currentValue == true)
     check(controls.getValue("targeted_search").currentValue == true)
@@ -237,6 +238,38 @@ private suspend fun checkSettings(app: Application, factory: SourceFactory) {
     change("prefer_official", false)
     source.getMangaUpdate(manga, volumes.chapters, false, true)
     check(!playback.requests.last().second.has("previous"))
+}
+
+private suspend fun checkTitleMerge(app: Application) {
+    val official = JSONObject().put("title", "Example (Official)").put("url", "/title/ab12-official")
+        .put("cover", cover)
+    val uncensored = JSONObject().put("title", "Example (Official Uncensored)").put("url", "/title/ab12-uncensored")
+        .put("cover", cover)
+    val browser = Browser { url, options ->
+        check(options.getString("flag") == "gb" && options.getString("language") == "English")
+        when (options.getString("action")) {
+            "catalog" -> JSONObject().put("items", JSONArray().put(official).put(uncensored)).put("next", false)
+            "series" -> {
+                val info = if (url.contains("uncensored")) uncensored else official
+                val chapters = JSONArray()
+                    .put(JSONObject().put("url", info.getString("url") + "/chapter/one")
+                        .put("number", "1").put("date", "Jan 1, 2025").put("official", true))
+                    .put(JSONObject().put("url", info.getString("url") + "/chapter/two")
+                        .put("number", "2").put("date", "Jan 2, 2025").put("official", false))
+                JSONObject().put("info", info).put("chapters", chapters).put("resume", 0)
+            }
+            else -> error("Unexpected action")
+        }
+    }
+    app.getSharedPreferences(MangaFire(Edition.EN, browser).getPreferenceKey(), 0).edit()
+        .putBoolean("merge_title_variants", true).apply()
+    val source = MangaFire(Edition.EN, browser)
+    val found = source.getSearchManga(1, "Example", FilterList())
+    check(found.mangas.size == 1 && found.mangas.single().url == "merged:/title/ab12-official|/title/ab12-uncensored")
+    val update = source.getMangaUpdate(found.mangas.single(), emptyList(), true, true)
+    check(update.chapters.size == 4)
+    check(update.chapters.any { it.scanlator == "official" })
+    check(update.chapters.any { it.scanlator == "official · uncensored" })
 }
 
 fun main(args: Array<String>) = runBlocking {
@@ -299,6 +332,8 @@ fun main(args: Array<String>) = runBlocking {
     println("Passed bulk-search defaults, ranking, edition tags, targeted fallback and safe-filter isolation.")
     checkSettings(app, factory)
     println("Passed six host settings, preference save/reload, per-language isolation and chapter history invalidation.")
+    checkTitleMerge(app)
+    println("Passed MangaFire title-variant merging with selectable edition labels.")
 
     val playback = Playback()
     val source: HttpSource = MangaFire(Edition.EN, playback)

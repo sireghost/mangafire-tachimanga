@@ -12,6 +12,9 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.source.online.HttpSource
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import okhttp3.Headers
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
@@ -52,20 +55,70 @@ internal val contentRatings = linkedMapOf(
 
 // Other sources sometimes append release/rating labels to the library title.
 // Only remove known bracketed labels at the edges, never an arbitrary subtitle.
-private const val TAG = """(?:18\s*\+|19\s*\+|r[- ]?1[89]\+?|adult|mature|explicit|nsfw|uncensored|official(?: translation)?|unofficial|manhwa|webtoon)"""
-private const val LABEL = """(?:\[\s*$TAG\s*]|\(\s*$TAG\s*\))"""
-private val editionLabels = Regex("""^(?:$LABEL\s*)+|(?:\s*$LABEL)+$""", RegexOption.IGNORE_CASE)
+private val bracketTag = Regex("""(?i)(?:\[([^\[\]]{1,96})\]|\(([^()]{1,96})\))""")
+private val leadingBracketTag = Regex("""^\s*(?:\[([^\[\]]{1,96})\]|\(([^()]{1,96})\))\s*""")
+private val trailingBracketTag = Regex("""\s*(?:\[([^\[\]]{1,96})\]|\(([^()]{1,96})\))\s*$""")
+private val editionMarker = Regex(
+    """(?i)(?:18\s*\+|19\s*\+|r[- ]?1[89]\+?|\b(?:adult|mature|explicit|nsfw|uncensored|""" +
+        """official|unofficial|fan(?:\s+edition)?|manhwa|webtoon)\b)""",
+)
+private val officialMarker = Regex("""(?i)\bofficial\b""")
+private val unofficialMarker = Regex("""(?i)\bunofficial\b""")
+private val uncensoredMarker = Regex("""(?i)\buncensored\b""")
+private val fanMarker = Regex("""(?i)\bfan(?:\s+edition)?\b""")
 private val spaces = Regex("""[\s\p{Z}\u200B]+""")
 private val separators = Regex("""[^\p{L}\p{M}\p{N}]+""")
 
 internal fun searchTitle(query: String): String {
     val title = query.replace(spaces, " ").trim()
-    return title.replace(editionLabels, "").trim().ifEmpty { title }
+    var current = title
+    var changed = true
+    while (changed) {
+        changed = false
+        val leading = leadingBracketTag.find(current)
+        if (leading != null) {
+            val content = leading.groupValues[1].ifBlank { leading.groupValues[2] }
+            if (editionMarker.containsMatchIn(content)) {
+                current = current.removeRange(leading.range).trim()
+                changed = true
+                continue
+            }
+        }
+        val trailing = trailingBracketTag.find(current)
+        if (trailing != null) {
+            val content = trailing.groupValues[1].ifBlank { trailing.groupValues[2] }
+            if (editionMarker.containsMatchIn(content)) {
+                current = current.removeRange(trailing.range).trim()
+                changed = true
+            }
+        }
+    }
+    return current.ifEmpty { title }
 }
 
 private fun matchKey(title: String): String =
     Normalizer.normalize(searchTitle(title), Normalizer.Form.NFKC)
         .lowercase(Locale.ROOT).replace(separators, "")
+
+private fun editionLabel(title: String): String? {
+    val labels = linkedSetOf<String>()
+    for (tag in bracketTag.findAll(title).map { it.groupValues[1].ifBlank { it.groupValues[2] } }) {
+        if (unofficialMarker.containsMatchIn(tag)) labels.add("unofficial")
+        else if (officialMarker.containsMatchIn(tag)) labels.add("official")
+        if (fanMarker.containsMatchIn(tag)) labels.add("fan")
+        if (uncensoredMarker.containsMatchIn(tag)) labels.add("uncensored")
+    }
+    return when {
+        "official" in labels && "uncensored" in labels -> "official · uncensored"
+        "unofficial" in labels && "uncensored" in labels -> "unofficial · uncensored"
+        "fan" in labels && "uncensored" in labels -> "fan · uncensored"
+        "official" in labels -> "official"
+        "unofficial" in labels -> "unofficial"
+        "fan" in labels -> "fan"
+        "uncensored" in labels -> "uncensored"
+        else -> null
+    }
+}
 
 private val genres = linkedMapOf(
     "Any genre" to "", "Action" to "1", "Adult" to "268929", "Adventure" to "78",
@@ -192,7 +245,9 @@ internal class MangaFire(
             statuses.values.elementAtOrNull(status).orEmpty(),
             yearFrom, yearTo, minChapters, maxChapters,
         )
-        val results = catalog(url(rating))
+        var results = catalog(url(rating))
+        if (settings.mergeTitles && page == 1 && term.isNotBlank())
+            results = MangasPage(mergeTitleVariants(results.mangas, term), results.hasNextPage)
         // Bulk migration calls ordinary first-page search with default filters.
         // Keep custom filters, explicit ordering and pagination exactly as requested.
         if (page != 1 || term.isBlank() || rating != ALL_RATINGS || order != 0 ||
@@ -216,7 +271,24 @@ internal class MangaFire(
             return results
         }
         if (extra.isEmpty()) return results
-        return MangasPage((extra + results.mangas).distinctBy { it.url }, results.hasNextPage)
+        val targeted = if (settings.mergeTitles) mergeTitleVariants(extra, term) else extra
+        return MangasPage((targeted + results.mangas).distinctBy { it.url }, results.hasNextPage)
+    }
+
+    private fun mergeTitleVariants(items: List<SManga>, term: String): List<SManga> {
+        val key = matchKey(term)
+        if (key.isEmpty()) return items
+        val variants = items.filter { matchKey(it.title) == key }
+        if (variants.size < 2) return items
+        val merged = mergedSeriesUrl(variants.map { it.url }) ?: return items
+        val title = variants.minBy { searchTitle(it.title).length }.let { searchTitle(it.title) }
+        val item = SManga.create().apply {
+            url = merged
+            this.title = title
+            thumbnail_url = variants.firstOrNull { !it.thumbnail_url.isNullOrBlank() }?.thumbnail_url
+            initialized = false
+        }
+        return listOf(item) + items.filterNot { it in variants }
     }
 
     private fun options(action: String): JSONObject = JSONObject()
@@ -233,6 +305,8 @@ internal class MangaFire(
         manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean,
     ): SMangaUpdate {
         if (!fetchDetails && !fetchChapters) return SMangaUpdate(manga, chapters)
+        val mergedPaths = mergedSeriesPaths(manga.url)
+        if (mergedPaths != null) return updateMergedTitle(manga, chapters, fetchDetails, fetchChapters, mergedPaths)
         val path = seriesPath(manga.url) ?: throw IOException("Invalid MangaFire series link.")
         val request = options("series").put("chapters", fetchChapters)
         // A metadata refresh often accompanies a chapter refresh. Both can
@@ -267,6 +341,52 @@ internal class MangaFire(
         return SMangaUpdate(info, complete)
     }
 
+    private suspend fun updateMergedTitle(
+        manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean,
+        paths: List<String>,
+    ): SMangaUpdate {
+        val payloads = coroutineScope {
+            paths.map { path -> async { browser.read("$baseUrl$path", options("series").put("chapters", fetchChapters)) } }
+                .awaitAll()
+        }
+        payloads.forEachIndexed { index, payload ->
+            if (seriesPath(payload.getJSONObject("info").getString("url")) != paths[index])
+                throw IOException("Unexpected MangaFire series change.")
+        }
+        val details = if (!fetchDetails) manga else {
+            val mapped = payloads.map { parseManga(it.getJSONObject("info"), true) }
+            SManga.create().apply {
+                url = manga.url
+                title = manga.title
+                thumbnail_url = manga.thumbnail_url ?: mapped.firstOrNull { !it.thumbnail_url.isNullOrBlank() }?.thumbnail_url
+                author = mapped.mapNotNull { it.author?.takeIf(String::isNotBlank) }.distinct().joinToString(", ").ifBlank { null }
+                artist = mapped.mapNotNull { it.artist?.takeIf(String::isNotBlank) }.distinct().joinToString(", ").ifBlank { null }
+                genre = mapped.mapNotNull { it.genre?.takeIf(String::isNotBlank) }.flatMap { it.split(", ") }
+                    .map(String::trim).filter(String::isNotBlank).distinct().joinToString(", ").ifBlank { null }
+                description = mapped.mapNotNull { it.description?.takeIf(String::isNotBlank) }.distinct().joinToString("\n\n").ifBlank { null }
+                status = mapped.map { it.status }.firstOrNull { it != SManga.UNKNOWN } ?: SManga.UNKNOWN
+                initialized = true
+            }
+        }
+        if (!fetchChapters) return SMangaUpdate(details, chapters)
+        val now = System.currentTimeMillis()
+        val current = payloads.flatMap { payload ->
+            val info = payload.getJSONObject("info")
+            val path = seriesPath(info.getString("url")) ?: throw IOException("Invalid MangaFire series link.")
+            val edition = editionLabel(info.getString("title"))
+            val dates = mutableMapOf<String, Long>()
+            val rows = payload.getJSONArray("chapters")
+            (0 until rows.length()).map { index ->
+                parseChapter(rows.getJSONObject(index), path, dates).apply {
+                    scanlator = editionScanlator(scanlator, edition)
+                }
+            }
+        }.distinctBy { it.url }
+        if (current.isEmpty() && chapters.isNotEmpty())
+            throw IOException("MangaFire returned no releases for this merged title. Please retry.")
+        return SMangaUpdate(details, current)
+    }
+
     override suspend fun getPageList(chapter: SChapter): List<Page> {
         if (!validChapter(chapter.url)) throw IOException("Invalid MangaFire chapter link.")
         val result = browser.read(baseUrl + chapter.url, options("reader"))
@@ -284,7 +404,7 @@ internal class MangaFire(
         return Request.Builder().url(url).headers(headers).build()
     }
 
-    override fun getMangaUrl(manga: SManga) = baseUrl + (seriesPath(manga.url) ?: "/browse")
+    override fun getMangaUrl(manga: SManga) = baseUrl + (mergedSeriesPaths(manga.url)?.firstOrNull() ?: seriesPath(manga.url) ?: "/browse")
     override fun getChapterUrl(chapter: SChapter) = baseUrl + chapter.url.takeIf { validChapter(it) }.orEmpty()
 
     // This compatibility method exists on Tachimanga's HttpSource only.

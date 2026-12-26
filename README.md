@@ -7,7 +7,7 @@ Install any of these four unofficial extensions from one store on iPhone or iPad
 | [Comix Web](sources/comixweb/README.md) | [1.6.4](https://github.com/sireghost/mangafire-tachimanga/releases/tag/comixweb-v1.6.4) | English | Three domains, genre and tag exclusions, release groups and optional merging |
 | [MangaDistrict Web](sources/mangadistrictweb/README.md) | [1.6.6](https://github.com/sireghost/mangafire-tachimanga/releases/tag/mangadistrictweb-v1.6.6) | English | Edition preferences, selectable merged editions, direct loading and optional WebView |
 | [ToonGod Web](sources/toongodweb/README.md) | [1.6.4](https://github.com/sireghost/mangafire-tachimanga/releases/tag/toongodweb-v1.6.4) | English | Alias matching, genre combinations and full-size covers |
-| [MangaFire Web](#mangafire-web) | [1.6.11](https://github.com/sireghost/mangafire-tachimanga/releases/tag/v1.6.11) | Multi | Seven languages, separate release labels and optional merging |
+| [MangaFire Web](#mangafire-web) | [1.6.12](https://github.com/sireghost/mangafire-tachimanga/releases/tag/v1.6.12) | Multi | Seven languages, merged editions and selectable scanlator labels |
 
 ## Install and update
 
@@ -34,7 +34,7 @@ All four extensions keep distinct releases by default. Back up your library befo
 
 [MangaFire](https://mangafire.to/) supports direct title and chapter links in search. To confirm the running build, check the bottom of **Filters**.
 
-For manual installation, save [the signed APK](dist/tachiyomi-all.mangafireweb-v1.6.11.apk) in Files and use **Browse → Extensions → +**. The [repository JAR](dist/tachiyomi-all.mangafireweb-v1.6.11.jar) uses a text XML manifest starting in 1.6.9. Older JARs could fail with “Content is not allowed in prolog.”
+For manual installation, save [the signed APK](dist/tachiyomi-all.mangafireweb-v1.6.12.apk) in Files and use **Browse → Extensions → +**. The [repository JAR](dist/tachiyomi-all.mangafireweb-v1.6.12.jar) uses a text XML manifest starting in 1.6.9. Older JARs could fail with “Content is not allowed in prolog.”
 
 ### Source settings
 
@@ -45,6 +45,7 @@ Open the settings for **MangaFire Web** in the language you use. Each language s
 | Content rating | All ratings | Sets the default for Popular, Latest, search and migration. Filters can override it for one search. |
 | Prefer volume releases | Off | Keeps chapters with volume labels when present. Series without those labels keep all releases. |
 | Merge duplicate chapters | Off | Keeps both releases by default. When on, combines official and unofficial releases of the same numbered chapter. |
+| Merge title variants | Off | Combines matching official, uncensored and alternate editions into one title. Each chapter keeps an edition and scanlator label. |
 | Prefer official chapters | Off | Chooses official releases when merging. When off, unofficial releases take priority. Single releases stay visible either way. |
 | Fast chapter refresh | On | Checks the latest releases and reuses a complete, matching history for up to 24 hours. Turn off to check every page. |
 | Retry missing titles | On | With All ratings and default filters, looks for an exact 18+ match when the first search page lacks one. |
@@ -58,6 +59,7 @@ After changing release settings, refresh the chapter list.
 - Cover, synopsis, credits, genres, publication status and chapter dates. Duplicate chapter numbers keep their separate links. Chapters expose `official` and `unofficial` scanlators so Tachimanga can filter them separately.
 - Catalog and detail covers use MangaFire’s full 400×600 poster URL through the canonical CDN host, with a cache-busting query so an older 100×150 thumbnail is not reused after upgrading. Manga entries also carry a cover-variant URL so Tachimanga creates a fresh cover record instead of reusing an existing low-resolution cache entry.
 - Numbered chapter lists, paged readers and vertical strips. Chapters appear in the order returned by the site. Volume-only listings are not included.
+- When **Merge title variants** is enabled, matching editions share one library title and the scanlator filter can select labels such as `official`, `uncensored` and `official · uncensored`.
 
 ### If something does not load
 
@@ -93,7 +95,7 @@ The build verifies the pinned downloads for the JDK, Kotlin compiler, Android to
 
 ## Publishing updates
 
-MangaFire uses [AndroidManifest.xml](AndroidManifest.xml) and tags such as `v1.6.11`. Each English extension has its own version and source ID in [sources/catalog.json](sources/catalog.json) and a release tag in the form `<slug>-v<version>`, such as `comixweb-v1.6.1`. Increment only the affected versions. Keep package names, source IDs and the signing identity stable.
+MangaFire uses [AndroidManifest.xml](AndroidManifest.xml) and tags such as `v1.6.12`. Each English extension has its own version and source ID in [sources/catalog.json](sources/catalog.json) and a release tag in the form `<slug>-v<version>`, such as `comixweb-v1.6.1`. Increment only the affected versions. Keep package names, source IDs and the signing identity stable.
 
 The [protobuf index](index.pb) and its [ProtoJSON mirror](index.json) point to the signed APK and JAR in [GitHub Releases](https://github.com/sireghost/mangafire-tachimanga/releases). A [legacy JSON index](https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/legacy/index.min.json) remains available for older clients. Use one index at a time. The `repo` branch supports clients that resolve stores by GitHub name.
 

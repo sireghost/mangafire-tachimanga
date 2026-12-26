@@ -20,12 +20,18 @@
 
 ## Comix Web, MangaDistrict Web and ToonGod Web 1.6.1
 
-- Add three separately installable English extensions to the existing store. Keep MangaFire Web 1.6.11 and its seven source IDs unchanged.
+- Add three separately installable English extensions to the existing store. Keep MangaFire Web 1.6.12 and its seven source IDs unchanged.
 - [Comix Web](sources/comixweb/README.md) supports three domains through one source, filtered Browse links, tags, release groups, optional chapter merging and fast refresh.
 - [MangaDistrict Web](sources/mangadistrictweb/README.md) supports direct loading, optional WebView, genre combinations and preferred editions.
 - [ToonGod Web](sources/toongodweb/README.md) supports alias matching, original cover sizes, content filters and WebView reading.
 - Keep distinct releases and search all ratings by default. Each source saves its own settings.
 - Verify every release and source ID in the protobuf and legacy indexes. Publish independent release tags so each extension can update separately.
+
+## MangaFire Web 1.6.12
+
+- Add an opt-in **Merge title variants** setting for matching official, uncensored and alternate MangaFire titles.
+- Keep every distinct chapter link from the merged pages and label chapters with their edition and scanlator, including `official · uncensored`.
+- Recognize combined parenthetical edition tags during migration and title matching.
 
 ## MangaFire Web 1.6.11
 

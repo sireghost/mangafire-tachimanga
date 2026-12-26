@@ -28,7 +28,7 @@ public final class CheckPackage {
                         manifest = apk.getManifestXml().getBytes(StandardCharsets.UTF_8);
                         var icons = apk.getIconFiles();
                         require(icons.size() == 5 && icons.stream().allMatch(icon -> icon.getData().length > 100), "APK icons");
-                        require(apk.getApkMeta().getLabel().equals("Tachiyomi: MangaFire Web"), "APK label");
+                        require(apk.getApkMeta().getLabel().startsWith("Tachiyomi: "), "APK label");
                     }
                 }
                 var factory = DocumentBuilderFactory.newInstance();
@@ -36,13 +36,23 @@ public final class CheckPackage {
                 var xml = factory.newDocumentBuilder().parse(new ByteArrayInputStream(manifest));
                 var root = xml.getDocumentElement();
                 String pkg = root.getAttribute("package");
-                require(pkg.equals("eu.kanade.tachiyomi.extension.all.mangafireweb"), "Package");
+                String module = pkg.substring(pkg.lastIndexOf('.') + 1);
+                String title = switch (module) {
+                    case "mangafireweb" -> "MangaFire Web";
+                    case "mangadistrictweb" -> "MangaDistrict Web";
+                    case "toongodweb" -> "ToonGod Web";
+                    case "comixweb" -> "Comix Web";
+                    default -> throw new AssertionError("Unexpected module " + module);
+                };
+                boolean original = module.equals("mangafireweb");
+                String code = (original ? "all." : "en.") + module;
+                require(pkg.equals("eu.kanade.tachiyomi.extension." + code), "Package");
                 String version = root.getAttribute("android:versionName");
                 require(version.startsWith("1.6.") && Integer.parseInt(root.getAttribute("android:versionCode"))
                     == 106000 + Integer.parseInt(version.substring(4)), "Version code");
                 var app = (Element) xml.getElementsByTagName("application").item(0);
                 String label = app.getAttribute("android:label");
-                require(label.equals("Tachiyomi: MangaFire Web"), "Display name");
+                require(label.equals("Tachiyomi: " + title), "Display name");
                 var feature = (Element) xml.getElementsByTagName("uses-feature").item(0);
                 require(feature.getAttribute("android:name").equals("tachiyomi.extension"), "Feature");
                 var fields = xml.getElementsByTagName("meta-data");
@@ -52,9 +62,9 @@ public final class CheckPackage {
                     meta.put(tag.getAttribute("android:name"), tag.getAttribute("android:value"));
                 }
                 String entry = meta.get("tachiyomi.extension.class");
-                require((pkg + ".MangaFireFactory").equals(entry), "Fully qualified entry point");
+                require((pkg + (original ? ".MangaFireFactory" : ".WebFactory")).equals(entry), "Fully qualified entry point");
                 require("1.6".equals(meta.get("tachiyomix.extensionLib")), "Extension API");
-                require("MangaFire Web".equals(meta.get("tachiyomix.name")), "Name");
+                require(title.equals(meta.get("tachiyomix.name")), "Name");
                 require("1".equals(meta.get("tachiyomi.extension.nsfw")), "Legacy mixed content flag");
                 require("1".equals(meta.get("tachiyomix.contentWarning")), "Mixed content warning");
                 require(xml.getElementsByTagName("uses-permission").getLength() == 0, "Unexpected permission");

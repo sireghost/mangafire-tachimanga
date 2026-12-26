@@ -103,5 +103,25 @@
     "name": "MangasPage.kt",
     "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/server/src/main/kotlin/eu/kanade/tachiyomi/source/model/MangasPage.kt",
     "sha256": "38fbb59863b13fd14184286466fbe854b7831318a8b84cc91419191d34b86ff3"
+  },
+  {
+    "name": "ChildFirstClassLoader.java",
+    "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/server/src/main/java/org/tachiyomi/ChildFirstClassLoader.java",
+    "sha256": "5064073005b2ec4a48eb1089a384e4c968ce507665c297ba5d89efa98766c229"
+  },
+  {
+    "name": "ChildFirstClassLoader2.java",
+    "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/server/src/main/java/org/tachiyomi/ChildFirstClassLoader2.java",
+    "sha256": "68d987f3c0fe43531eaa867057cd7d2d16dd7bd26356e3d06e82fd1142519fa0"
+  },
+  {
+    "name": "okhttp-5.0.0-alpha.14.jar",
+    "url": "https://repo.maven.apache.org/maven2/com/squareup/okhttp3/okhttp/5.0.0-alpha.14/okhttp-5.0.0-alpha.14.jar",
+    "sha256": "f0e3ffcbba6744ab4918a55aa32ff4f408fcd21e45ab8bd5f7883a1793b2a253"
+  },
+  {
+    "name": "okio-jvm-3.9.0.jar",
+    "url": "https://repo.maven.apache.org/maven2/com/squareup/okio/okio-jvm/3.9.0/okio-jvm-3.9.0.jar",
+    "sha256": "ddc386ff14bd25d5c934167196eaf45b18de4f28e1c55a4db37ae594cbfd37e4"
   }
 ]

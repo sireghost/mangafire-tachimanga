@@ -30,6 +30,11 @@
     "sha256": "67543f0736fc422ae927ed0e504b98bc5e269fda0d3500579337cb713da28412"
   },
   {
+    "name": "jsoup-1.17.2.jar",
+    "url": "https://repo.maven.apache.org/maven2/org/jsoup/jsoup/1.17.2/jsoup-1.17.2.jar",
+    "sha256": "f60b33b38e9d7ac93eaaa68a6c70f706bb99036494b2e2add2bfee11d09ac6f5"
+  },
+  {
     "name": "json.jar",
     "url": "https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar",
     "sha256": "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed"

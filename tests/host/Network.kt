@@ -1,4 +1,5 @@
 @file:Suppress("UNUSED_PARAMETER")
+@file:JvmName("OkHttpExtensionsKt")
 
 package eu.kanade.tachiyomi.network
 
@@ -18,4 +19,10 @@ class NetworkHelper {
 fun GET(url: String, headers: Headers): Request = Request.Builder().url(url).headers(headers).build()
 fun Call.asObservableSuccess(): Observable<Response> = error("Unexpected network access")
 fun OkHttpClient.newCachelessCallWithProgress(request: Request, listener: ProgressListener): Call = newCall(request)
-suspend fun Call.awaitSuccess(): Response = error("Unexpected network access")
+// Offline tests can supply real HTML responses from a local fixture. No HTTP
+// request is allowed through this test double, even after a test failure.
+object TransportFixture {
+    var reply: (Request) -> Response = { error("Unexpected network access") }
+}
+suspend fun Call.await(): Response = TransportFixture.reply(request())
+suspend fun Call.awaitSuccess(): Response = await().also { check(it.isSuccessful) }

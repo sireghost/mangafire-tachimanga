@@ -1,0 +1,32 @@
+{
+  "comixweb": {
+    "name": "Comix Web",
+    "version": "1.6.1",
+    "id": "6380425845638143908",
+    "home": "https://comix.li",
+    "mirrors": ["https://comix.st", "https://comix.ws"],
+    "series": "title",
+    "archive": "browse",
+    "parser": "Comix"
+  },
+  "mangadistrictweb": {
+    "name": "MangaDistrict Web",
+    "version": "1.6.1",
+    "id": "2836068537645918093",
+    "home": "https://mangadistrict.com",
+    "mirrors": [],
+    "series": "series",
+    "archive": "series",
+    "parser": "Madara"
+  },
+  "toongodweb": {
+    "name": "ToonGod Web",
+    "version": "1.6.1",
+    "id": "5061493412705171890",
+    "home": "https://www.toongod.org",
+    "mirrors": [],
+    "series": "webtoon",
+    "archive": "webtoons",
+    "parser": "Madara"
+  }
+}

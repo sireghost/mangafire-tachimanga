@@ -254,7 +254,10 @@ fun main(args: Array<String>) = runBlocking {
     check(sources.map { it.id }.distinct().size == sources.size)
     check(sources.map { it.id } == factory.createSources().map { it.id })
     check(sources.all { it.name == "MangaFire Web" })
-    val listing = JSONArray(File("index.min.json").readText()).getJSONObject(0).getJSONArray("sources")
+    val store = JSONArray(File("index.min.json").readText())
+    val listing = (0 until store.length()).map { store.getJSONObject(it) }
+        .single { it.getString("pkg") == "eu.kanade.tachiyomi.extension.all.mangafireweb" }
+        .getJSONArray("sources")
     check(listing.length() == sources.size)
     repeat(listing.length()) { i ->
         val advertised = listing.getJSONObject(i)

@@ -2,7 +2,6 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import gzip
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,7 +13,7 @@ import zipfile
 
 from google.protobuf import json_format
 
-from update_repo import ANDROID, BASE, RELEASES, REPOSITORY, ROOT, load_schema
+from update_repo import ANDROID, BASE, RELEASES, REPOSITORY, ROOT, load_schema, packages, validate_build
 
 
 def require(condition, message):
@@ -22,107 +21,155 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def verify_upgrade(previous, current):
-    old, = previous.extensionList.extensions
-    new, = current.extensionList.extensions
+def entries_by_package(index):
+    entries = list(index.extensionList.extensions)
+    result = {entry.packageName: entry for entry in entries}
+    require(entries and len(result) == len(entries), "Empty store or repeated package")
+    ids = [s.id for entry in entries for s in entry.sources]
+    require(len(ids) == len(set(ids)) and all(i > 0 for i in ids), "Invalid or duplicate source ID")
+    for entry in entries:
+        require(entry.sources and len({s.language for s in entry.sources}) == len(entry.sources),
+                f"Missing or repeated source language for {entry.packageName}")
+    return result
+
+
+def verify_upgrade(previous, current, previous_ref=None):
+    old = entries_by_package(previous)
+    new = entries_by_package(current)
     require(previous.signingKey == current.signingKey, "Store signing identity changed")
-    require(old.packageName == new.packageName, "Extension package changed")
-    require(new.versionCode > old.versionCode and new.versionName != old.versionName,
-            f"No new version after {old.versionName} ({old.versionCode})")
-    by_language = {s.language: s.id for s in new.sources}
-    for source in old.sources:
-        require(by_language.get(source.language) == source.id,
-                f"Source ID changed or disappeared for {source.language}")
-    print(f"Upgrade {old.versionName} ({old.versionCode}) -> {new.versionName} ({new.versionCode})")
+    require(previous.name == current.name and previous.badgeLabel == current.badgeLabel,
+            "Store name or badge changed")
+    require(old.keys() <= new.keys(), "An existing extension disappeared")
+    changed = False
+    for package, before in old.items():
+        after = new[package]
+        by_language = {s.language: s.id for s in after.sources}
+        for source in before.sources:
+            require(by_language.get(source.language) == source.id,
+                    f"Source ID changed or disappeared for {package} {source.language}")
+        require(after.versionCode >= before.versionCode, f"Version downgrade for {package}")
+        if after.versionCode == before.versionCode:
+            require(before == after, f"Metadata changed without a version bump for {package}")
+            if previous_ref:
+                for url in (before.resources.jarUrl, before.resources.apkUrl):
+                    path = "dist/" + url.rsplit("/", 1)[-1]
+                    data = subprocess.check_output(["git", "show", f"{previous_ref}:{path}"])
+                    require(Path(path).read_bytes() == data, f"Replaced an existing release at {path}")
+            print(f"Unchanged {after.name} {after.versionName}")
+        else:
+            require(after.versionName != before.versionName, f"Version name did not change for {package}")
+            changed = True
+            print(f"Upgrade {after.name} {before.versionName} -> {after.versionName}")
+    for package in sorted(new.keys() - old.keys()):
+        changed = True
+        print(f"Added {new[package].name} {new[package].versionName}")
+    require(changed, "The selected previous revision already has these versions")
 
 
 def verify_indexes(schema):
     index = schema.Index.FromString(gzip.decompress(Path("index.pb").read_bytes()))
     mirror = json_format.Parse(Path("index.json").read_text(encoding="utf-8"), schema.Index())
     require(index == mirror, "ProtoJSON and protobuf differ")
-    entry, = index.extensionList.extensions
-    legacy, = json.loads(Path("index.min.json").read_bytes())
-    require([legacy] == json.loads(Path("index.tachimanga.json").read_bytes()), "Legacy indexes differ")
-    require((legacy["pkg"], legacy["code"], legacy["version"]) ==
-            (entry.packageName, entry.versionCode, entry.versionName), "Legacy package or version differs")
-    require(legacy["lang"] == "all" and legacy["nsfw"] == 1 and
-            entry.contentWarning == schema.CONTENT_WARNING_MIXED, "Expected mixed, multilingual catalog")
-    sources = {(s.language, s.id, s.name, s.homeUrl) for s in entry.sources}
-    advertised = {(s["lang"], int(s["id"]), s["name"], s["baseUrl"]) for s in legacy["sources"]}
-    require(sources == advertised and len(entry.sources) == len(legacy["sources"]) == 7
-            and len({s.id for s in entry.sources}) == len({s.language for s in entry.sources}) == 7,
-            "Language or source ID mismatch")
-    fingerprint = json.loads(Path("repo.json").read_bytes())["meta"]["signingKeyFingerprint"]
-    require(index.signingKey == fingerprint, "Repository signing keys differ")
-    require(entry.extensionLib == "1.6" and entry.versionName.startswith("1.6.")
-            and entry.versionCode == 106000 + int(entry.versionName.split(".")[-1]), "Invalid release version")
-    require(entry.resources.DESCRIPTOR.fields_by_name["jarUrl"].number == 501, "Wrong JAR field")
-    require(legacy["apk"] == f"tachiyomi-all.mangafireweb-v{entry.versionName}.apk", "Wrong APK name")
+    repo = json.loads(Path("repo.json").read_bytes())["meta"]
+    require(index.signingKey == repo["signingKeyFingerprint"], "Repository signing keys differ")
+    require((index.name, index.badgeLabel, index.contact.website) == (repo["name"], "MF", repo["website"]),
+            "Wrong repository identity")
+    require(index.iconUrl == f"{BASE}/art/mangafire-web.png", "Wrong store icon")
+    entries = entries_by_package(index)
+    legacy = json.loads(Path("index.min.json").read_bytes())
+    require(legacy == json.loads(Path("index.tachimanga.json").read_bytes()), "Legacy indexes differ")
+    require([e["pkg"] for e in legacy] == list(entries), "Legacy package list differs or has duplicates")
+    expected = {p.package: p for p in packages()}
+    require(entries.keys() == expected.keys(), "The store does not match the source catalog")
+    for listing in legacy:
+        entry = entries[listing["pkg"]]
+        pkg = expected[entry.packageName]
+        require(listing == pkg.listing(), f"Wrong legacy entry for {pkg.name}")
+        require((entry.name, entry.versionCode, entry.versionName) == (pkg.name, pkg.code, pkg.version),
+                f"Wrong name or version for {pkg.name}")
+        require(entry.contentWarning == schema.CONTENT_WARNING_MIXED and entry.extensionLib == "1.6",
+                f"Unexpected content warning or extension library for {pkg.name}")
+        sources = {(s.language, s.id, s.name, s.homeUrl) for s in entry.sources}
+        advertised = {(s["lang"], int(s["id"]), s["name"], s["baseUrl"]) for s in listing["sources"]}
+        require(sources == advertised, f"Source name, host, language or ID mismatch for {pkg.name}")
+        require(entry.resources.DESCRIPTOR.fields_by_name["jarUrl"].number == 501, "Wrong JAR field")
+        require(entry.resources.iconUrl == f"{BASE}/{pkg.icon.as_posix()}", f"Wrong icon URL for {pkg.name}")
+        require((Path("icon") / (pkg.package + ".png")).read_bytes() == pkg.icon.read_bytes(),
+                f"Stale icon for {pkg.name}")
     return index
 
 
 def verify_packages(index, cache):
-    entry, = index.extensionList.extensions
-    checksums = Path("dist/SHA256SUMS.txt").read_text(encoding="ascii").splitlines()
-    release = f"{RELEASES}/v{entry.versionName}"
-    downloads = {f"{release}/SHA256SUMS.txt": Path("dist/SHA256SUMS.txt")}
+    entries = entries_by_package(index)
+    downloads = {}
     java = cache / "jdk/bin/java.exe"
     signer = cache / "tools/lib/apksigner.jar"
-    for kind, url in (("jar", entry.resources.jarUrl), ("apk", entry.resources.apkUrl)):
-        name = f"tachiyomi-all.mangafireweb-v{entry.versionName}.{kind}"
-        require(url == f"{release}/{name}", f"Wrong release URL for {name}")
-        file = Path("dist") / name
-        data = file.read_bytes()
-        require(f"{hashlib.sha256(data).hexdigest()}  {name}" in checksums, f"Bad checksum for {name}")
-        require(Path(name).read_bytes() == data == (Path(kind) / name).read_bytes(), f"Stale copy of {name}")
-        with zipfile.ZipFile(file) as archive:
-            names = archive.namelist()
-            require(len(set(names)) == len(names) and archive.testzip() is None, f"Bad ZIP structure in {name}")
-            manifest = archive.read("AndroidManifest.xml")
-            if kind == "jar":
-                require(names[0] == "AndroidManifest.xml" and manifest.startswith(b"<?xml"),
-                        "JAR must start with the text Android manifest")
-                root = ET.fromstring(manifest)
-                require((root.get("package"), root.get(ANDROID + "versionName"), root.get(ANDROID + "versionCode")) ==
-                        (entry.packageName, entry.versionName, str(entry.versionCode)), "JAR identity differs from index")
-            else:
-                require(manifest.startswith(b"\x03\x00\x08\x00") and "classes.dex" in names, "Invalid APK layout")
-                badging = subprocess.check_output([cache / "tools/aapt2.exe", "dump", "badging", file], encoding="utf-8")
-                expected = (f"package: name='{entry.packageName}' versionCode='{entry.versionCode}' "
-                            f"versionName='{entry.versionName}'")
-                require(badging.startswith(expected), "APK identity differs from index")
-        # A JAR has a plain manifest and needs an explicit SDK for apksigner.
-        options = ["--min-sdk-version", "21"] if kind == "jar" else []
-        report = subprocess.check_output([java, "-jar", signer, "verify", "--print-certs", *options, file], text=True)
-        signers = [line.split(": ")[-1] for line in report.splitlines() if "certificate SHA-256 digest:" in line]
-        require(signers == [index.signingKey], f"Wrong signer for {name}")
-        downloads[url] = file
+    for pkg in packages():
+        entry = entries[pkg.package]
+        validate_build(pkg)
+        release = f"{RELEASES}/{pkg.tag}"
+        downloads[f"{release}/{pkg.checksums.name}"] = pkg.checksums
+        for kind, url in (("jar", entry.resources.jarUrl), ("apk", entry.resources.apkUrl)):
+            name = f"{pkg.stem}.{kind}"
+            require(url == f"{release}/{name}", f"Wrong release URL for {name}")
+            file = Path("dist") / name
+            data = file.read_bytes()
+            require(Path(name).read_bytes() == data == (Path(kind) / name).read_bytes(), f"Stale copy of {name}")
+            with zipfile.ZipFile(file) as archive:
+                names = archive.namelist()
+                require(len(set(names)) == len(names) and archive.testzip() is None, f"Bad ZIP structure in {name}")
+                manifest = archive.read("AndroidManifest.xml")
+                if kind == "jar":
+                    require(names[0] == "AndroidManifest.xml" and manifest.startswith(b"<?xml"),
+                            "JAR must start with the text Android manifest")
+                    root = ET.fromstring(manifest)
+                    require((root.get("package"), root.get(ANDROID + "versionName"), root.get(ANDROID + "versionCode")) ==
+                            (entry.packageName, entry.versionName, str(entry.versionCode)), "JAR identity differs from index")
+                    factory = next(item.get(ANDROID + "value") for item in root.findall("application/meta-data")
+                                   if item.get(ANDROID + "name") == "tachiyomi.extension.class")
+                    require(factory.replace(".", "/") + ".class" in names and "classes.dex" not in names,
+                            f"Missing JVM factory in {name}")
+                else:
+                    require(manifest.startswith(b"\x03\x00\x08\x00") and "classes.dex" in names, "Invalid APK layout")
+                    badging = subprocess.check_output([cache / "tools/aapt2.exe", "dump", "badging", file], encoding="utf-8")
+                    expected = (f"package: name='{entry.packageName}' versionCode='{entry.versionCode}' "
+                                f"versionName='{entry.versionName}'")
+                    require(badging.startswith(expected), "APK identity differs from index")
+            # A JAR has a plain manifest and needs an explicit SDK for apksigner.
+            options = ["--min-sdk-version", "21"] if kind == "jar" else []
+            report = subprocess.check_output([java, "-jar", signer, "verify", "--print-certs", *options, file], text=True)
+            signers = [line.split(": ")[-1] for line in report.splitlines() if "certificate SHA-256 digest:" in line]
+            require(signers == [index.signingKey], f"Wrong signer for {name}")
+            downloads[url] = file
     return downloads
 
 
 def public_urls(index):
-    entry, = index.extensionList.extensions
-    icon = Path("art/mangafire-web.png")
-    require(index.iconUrl == entry.resources.iconUrl == f"{BASE}/{icon.as_posix()}", "Wrong artwork URL")
-    urls = {index.iconUrl: icon}
+    urls = {index.iconUrl: Path("art/mangafire-web.png")}
     for branch in ("master", "repo", "legacy"):
         raw = f"https://raw.githubusercontent.com/{REPOSITORY}/{branch}"
         urls[f"https://github.com/{REPOSITORY}/raw/{branch}/index.pb"] = Path("index.pb")
-        for path in ("index.pb", "index.json", "index.min.json"):
+        for path in ("index.pb", "index.json", "index.min.json", "index.tachimanga.json", "repo.json"):
             urls[f"{raw}/{path}"] = Path(path)
-        urls[f"{raw}/icon/{entry.packageName}.png"] = icon
-        for kind in ("apk", "jar"):
-            name = f"tachiyomi-all.mangafireweb-v{entry.versionName}.{kind}"
-            urls[f"{raw}/{kind}/{name}"] = Path("dist") / name
+        for pkg in packages():
+            urls[f"{BASE}/{pkg.icon.as_posix()}"] = pkg.icon
+            urls[f"{raw}/icon/{pkg.package}.png"] = pkg.icon
+            for kind in ("apk", "jar"):
+                name = f"{pkg.stem}.{kind}"
+                urls[f"{raw}/{kind}/{name}"] = Path("dist") / name
+                urls[f"{raw}/{name}"] = Path("dist") / name
     urls[f"https://raw.githubusercontent.com/{REPOSITORY}/refs/heads/master/index.min.json"] = Path("index.min.json")
     return urls
 
 
 def check_download(pair):
     url, file = pair
-    with urllib.request.urlopen(url, timeout=30) as response:
-        require(response.status == 200 and response.url.startswith("https://"), f"Failed to fetch {url}")
-        data = response.read()
+    try:
+        with urllib.request.urlopen(url, timeout=30) as response:
+            require(response.status == 200 and response.url.startswith("https://"), f"Failed to fetch {url}")
+            data = response.read()
+    except OSError as exc:
+        raise ValueError(f"Failed to fetch {url} ({exc})") from exc
     local = file.read_bytes()
     if file.suffix == ".json":
         require(json.loads(data) == json.loads(local), f"Stale JSON at {url}")
@@ -145,14 +192,22 @@ def main():
     index = verify_indexes(schema)
     if args.previous:
         old = subprocess.check_output(["git", "show", f"{args.previous}:index.pb"])
-        verify_upgrade(schema.Index.FromString(gzip.decompress(old)), index)
+        verify_upgrade(schema.Index.FromString(gzip.decompress(old)), index, args.previous)
     downloads = verify_packages(index, args.cache)
-    print("Both signed packages and all local indexes agree.")
+    print(f"Verified both package formats for {len(index.extensionList.extensions)} extensions and all local indexes.")
     if args.online:
         downloads.update(public_urls(index))
     if args.online or args.assets:
+        failed = []
         with ThreadPoolExecutor(max_workers=5) as pool:
-            list(pool.map(check_download, downloads.items()))
+            checks = [pool.submit(check_download, item) for item in downloads.items()]
+            for check in checks:
+                try:
+                    check.result()
+                except ValueError as exc:
+                    failed.append(str(exc))
+        if failed:
+            raise SystemExit(f"{len(failed)} of {len(downloads)} public checks failed\n" + "\n".join(failed))
         print(f"Verified {len(downloads)} public downloads.")
 
 

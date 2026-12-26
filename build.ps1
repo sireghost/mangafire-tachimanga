@@ -2,6 +2,8 @@
 [CmdletBinding()]
 param(
     [string] $Cache = (Join-Path ([System.IO.Path]::GetTempPath()) 'tachimanga-mf-build'),
+    [ValidateSet('mangafireweb', 'mangadistrictweb', 'toongodweb', 'comixweb')]
+    [string] $Source = 'mangafireweb',
     [switch] $JarOnly,
     [switch] $MetadataOnly
 )
@@ -63,39 +65,93 @@ try {
         "$Cache\injekt-api.jar", "$Cache\injekt-core.jar", "$Cache\rxjava.jar",
         "$Cache\kotlinc\lib\kotlin-stdlib.jar"
     )
-    $namespace = 'eu.kanade.tachiyomi.extension.all.mangafireweb'
-    [xml] $manifest = Get-Content -Raw -LiteralPath 'AndroidManifest.xml'
-    $version = $manifest.manifest.GetAttribute('versionName', 'http://schemas.android.com/apk/res/android')
-    $parser = Get-Content -Raw -Encoding utf8 -LiteralPath 'web\MangaFire.js'
-    $quoted = (ConvertTo-Json -Compress -InputObject $parser).Replace('$', '\$')
-    Set-Content -LiteralPath "$work\Embedded.kt" -Encoding utf8 -Value @(
-        "package $namespace"
-        "internal const val BUILD_VERSION = `"$version`""
-        "internal const val MANGA_FIRE_SCRIPT = $quoted"
-    )
-    Write-Host 'Compiling Kotlin against the extension API'
-    & $java -cp "$Cache\kotlinc\lib\*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -kotlin-home "$Cache\kotlinc" -jvm-target 1.8 -Xlambdas=class -Xsam-conversions=class -classpath (($libraries + $android) -join ';') -d $classes src "$work\Embedded.kt"
-    & $java '-Dfile.encoding=UTF-8' -cp "$classes;$Cache\kotlinc\lib\kotlin-stdlib.jar;$Cache\json.jar" tests\ExportProbe.java
+    $original = $Source -eq 'mangafireweb'
+    if ($original) {
+        $namespace = 'eu.kanade.tachiyomi.extension.all.mangafireweb'
+        [xml] $manifest = Get-Content -Raw -LiteralPath 'AndroidManifest.xml'
+        $version = $manifest.manifest.GetAttribute('versionName', 'http://schemas.android.com/apk/res/android')
+        $parser = Get-Content -Raw -Encoding utf8 -LiteralPath 'web\MangaFire.js'
+        $quoted = (ConvertTo-Json -Compress -InputObject $parser).Replace('$', '\$')
+        Set-Content -LiteralPath "$work\Embedded.kt" -Encoding utf8 -Value @(
+            "package $namespace"
+            "internal const val BUILD_VERSION = `"$version`""
+            "internal const val MANGA_FIRE_SCRIPT = $quoted"
+        )
+        $kotlinSources = @('src', "$work\Embedded.kt")
+        $manifestDir = $root
+        $metadataName = $version
+        $baseName = "tachiyomi-all.mangafireweb-v$version"
+        $checksums = 'dist\SHA256SUMS.txt'
+    } else {
+        $site = (Get-Content 'sources\catalog.json' -Raw | ConvertFrom-Json -AsHashtable)[$Source]
+        $version = $site.version
+        if ($version -notmatch '^1\.6\.(\d{1,3})$') { throw 'Expected an extension library 1.6 version' }
+        $code = 106000 + [int]$Matches[1]
+        $namespace = "eu.kanade.tachiyomi.extension.en.$Source"
+        $manifestDir = $work
+        $xml = (Get-Content -Raw -LiteralPath 'sources\AndroidManifest.xml.in').Replace('__PACKAGE__', $namespace).
+            Replace('__VERSION__', $version).Replace('__CODE__', "$code").Replace('__NAME__', $site.name)
+        Set-Content -NoNewline -Encoding utf8 -LiteralPath "$work\AndroidManifest.xml" -Value $xml
+        $parser = (Get-Content -Raw -LiteralPath 'web\ReaderCore.js') + "`n" +
+            (Get-Content -Raw -LiteralPath "web\$($site.parser).js")
+        $quoted = (ConvertTo-Json -Compress -InputObject $parser).Replace('$', '\$')
+        $origins = (@($site.home) + $site.mirrors | ForEach-Object { ConvertTo-Json -Compress $_ }) -join ', '
+        $sourceDir = Join-Path $work 'source'
+        New-Item -ItemType Directory -Force -Path $sourceDir | Out-Null
+        $directories = @('sources\common')
+        $transport = 'internal fun transport(source: WebSource, options: Options): Browser = SiteBrowser'
+        if ($Source -eq 'mangadistrictweb') {
+            $libraries += "$Cache\jsoup-1.17.2.jar"
+            $directories += 'sources\mangadistrictweb'
+            $transport = '' # This source also supports direct HTML parsing.
+        }
+        # Give each APK/JAR its own namespace even if all are loaded at once.
+        foreach ($file in (Get-ChildItem -LiteralPath $directories -Filter '*.kt')) {
+            $content = (Get-Content $file.FullName -Raw).Replace('package eu.kanade.tachiyomi.extension.en.websource', "package $namespace")
+            Set-Content -LiteralPath "$sourceDir\$($file.Name)" -Value $content -Encoding utf8 -NoNewline
+        }
+        Set-Content -LiteralPath "$sourceDir\Embedded.kt" -Encoding utf8 -Value @(
+            "package $namespace"
+            "internal const val BUILD_VERSION = `"$version`""
+            "internal const val DISPLAY = `"$($site.name)`""
+            "internal const val SOURCE_KEY = `"$Source`""
+            "internal const val SERIES = `"$($site.series)`""
+            "internal const val ARCHIVE = `"$($site.archive)`""
+            "internal const val IS_COMIX = $(($site.parser -eq 'Comix').ToString().ToLowerInvariant())"
+            "internal val ORIGINS = listOf($origins)"
+            "internal const val PARSER = $quoted"
+            $transport
+        )
+        $kotlinSources = @($sourceDir)
+        $metadataName = "$Source\$version"
+        $baseName = "tachiyomi-en.$Source-v$version"
+        $checksums = "dist\$Source-SHA256SUMS.txt"
+    }
+    Write-Host "Compiling $Source $version against the extension API"
+    & $java -cp "$Cache\kotlinc\lib\*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -kotlin-home "$Cache\kotlinc" -jvm-target 1.8 -Xlambdas=class -Xsam-conversions=class -classpath (($libraries + $android) -join ';') -d $classes @kotlinSources
+    if ($original) {
+        & $java '-Dfile.encoding=UTF-8' -cp "$classes;$Cache\kotlinc\lib\kotlin-stdlib.jar;$Cache\json.jar" tests\ExportProbe.java
+    }
 
     # Only the Kotlin test compiler needs the module map. Keep it out of
     # META-INF in the release, where Android v1 verification ignores it.
-    $metadata = Join-Path $root "build\test-metadata\$version\META-INF"
+    $metadata = Join-Path $root "build\test-metadata\$metadataName\META-INF"
     New-Item -ItemType Directory -Force -Path $metadata | Out-Null
     Copy-Item -LiteralPath "$classes\META-INF\main.kotlin_module" -Destination $metadata -Force
     if ($MetadataOnly) { return }
 
     Write-Host 'Packaging icons and extension manifest'
-    & $java '-Djava.awt.headless=true' art\DrawIcon.java "$work\res"
+    & $java '-Djava.awt.headless=true' art\DrawIcon.java "$work\res" $Source
     & "$tools\aapt2.exe" compile --dir "$work\res" -o "$work\res.zip"
     # Preserve the literal extensionLib value (1.6) for the host APK parser.
-    & "$tools\aapt2.exe" link -I $android --keep-raw-values --manifest "$root\AndroidManifest.xml" -o "$work\resources.ap_" "$work\res.zip"
+    & "$tools\aapt2.exe" link -I $android --keep-raw-values --manifest "$manifestDir\AndroidManifest.xml" -o "$work\resources.ap_" "$work\res.zip"
     & "$jdk\jar.exe" --create --file "$work\code.jar" -C $classes .
     # Put text XML first in the repository JAR, as in Keiyoushi's releases.
     # Copy only the compiled resources from aapt2. Its manifest is binary.
     $jarResources = Join-Path $work 'jar-resources'
     New-Item -ItemType Directory -Path $jarResources | Out-Null
     tar.exe -xf "$work\resources.ap_" -C $jarResources res resources.arsc
-    & "$jdk\jar.exe" --create --no-manifest --file "$work\unsigned.jar" -C $root AndroidManifest.xml -C $classes eu -C $jarResources res -C $jarResources resources.arsc
+    & "$jdk\jar.exe" --create --no-manifest --file "$work\unsigned.jar" -C $manifestDir AndroidManifest.xml -C $classes eu -C $jarResources res -C $jarResources resources.arsc
     # Keep one local signing identity for subsequent upgrades. Do not copy it to dist.
     $key = Join-Path $root '.signing\mangafire.p12'
     $password = Join-Path $root '.signing\password.txt'
@@ -106,7 +162,6 @@ try {
         }
         & "$jdk\keytool.exe" -genkeypair -alias mangafire -keyalg RSA -keysize 3072 -validity 10000 -storetype PKCS12 -keystore $key -storepass:file $password -dname 'CN=MangaFire Web local build'
     }
-    $baseName = "tachiyomi-all.mangafireweb-v$version"
     $jar = "$work\$baseName.jar"
     $signer = "$tools\lib\apksigner.jar"
     $signingArgs = @('--ks', $key, '--ks-key-alias', 'mangafire', '--ks-pass', "file:$password", '--v4-signing-enabled', 'false')
@@ -135,7 +190,7 @@ try {
         Write-Host "Ready: dist\$name"
         (Get-FileHash -LiteralPath $file).Hash.ToLowerInvariant() + '  ' + $name
     }
-    Set-Content -Encoding ascii -LiteralPath 'dist\SHA256SUMS.txt' -Value $hashes
+    Set-Content -Encoding ascii -NoNewline -LiteralPath $checksums -Value (($hashes -join "`n") + "`n")
 } finally {
     Pop-Location
 }

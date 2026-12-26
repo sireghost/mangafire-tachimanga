@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="__PACKAGE__"
+    android:versionCode="__CODE__"
+    android:versionName="__VERSION__">
+    <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="35" />
+    <uses-feature android:name="tachiyomi.extension" />
+    <application
+        android:label="Tachiyomi: __NAME__"
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:hasCode="true">
+        <meta-data android:name="tachiyomi.extension.class" android:value="__PACKAGE__.WebFactory" />
+        <meta-data android:name="tachiyomi.extension.nsfw" android:value="1" />
+        <meta-data android:name="tachiyomix.name" android:value="__NAME__" />
+        <meta-data android:name="tachiyomix.contentWarning" android:value="1" />
+        <meta-data android:name="tachiyomix.extensionLib" android:value="1.6" />
+    </application>
+</manifest>

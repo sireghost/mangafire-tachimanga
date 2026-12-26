@@ -1,7 +1,9 @@
 #requires -Version 7.4
 [CmdletBinding()]
 param(
-    [string] $Cache = (Join-Path ([System.IO.Path]::GetTempPath()) 'tachimanga-mf-build')
+    [string] $Cache = (Join-Path ([System.IO.Path]::GetTempPath()) 'tachimanga-mf-build'),
+    [ValidateSet('all', 'mangafireweb', 'mangadistrictweb', 'comixweb', 'toongodweb')]
+    [string[]] $Source = @('all')
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -9,17 +11,22 @@ Set-StrictMode -Version Latest
 $Cache = [System.IO.Path]::GetFullPath($Cache)
 Push-Location -LiteralPath $PSScriptRoot
 try {
+    $catalog = Get-Content -Raw 'sources\catalog.json' | ConvertFrom-Json -AsHashtable
+    $original = $Source -contains 'all' -or $Source -contains 'mangafireweb'
+    $sites = @($catalog.Keys | Where-Object { $Source -contains 'all' -or $Source -contains $_ })
     [xml] $manifest = Get-Content -Raw 'AndroidManifest.xml'
     $version = $manifest.manifest.GetAttribute('versionName', 'http://schemas.android.com/apk/res/android')
     $jar = Join-Path $PSScriptRoot "dist\tachiyomi-all.mangafireweb-v$version.jar"
     $metadata = Join-Path $PSScriptRoot "build\test-metadata\$version"
-    if (-not (Test-Path -LiteralPath $jar)) {
+    if ($original -and -not (Test-Path -LiteralPath $jar)) {
         & "$PSScriptRoot\build.ps1" -Cache $Cache
     } elseif (-not (Test-Path -LiteralPath "$Cache\kotlinc") -or
-              -not (Test-Path -LiteralPath "$metadata\META-INF\main.kotlin_module")) {
+              ($original -and -not (Test-Path -LiteralPath "$metadata\META-INF\main.kotlin_module")) -or
+              ($sites.Count -and -not (Test-Path -LiteralPath "$Cache\jsoup-1.17.2.jar"))) {
         # A fresh checkout contains signed packages. Never replace them with
         # a local build just to obtain compiler metadata for the tests.
-        & "$PSScriptRoot\build.ps1" -Cache $Cache -MetadataOnly
+        $bootstrap = if ($original) { 'mangafireweb' } else { $sites[0] }
+        & "$PSScriptRoot\build.ps1" -Cache $Cache -Source $bootstrap -MetadataOnly
     }
     $java = Join-Path $Cache 'jdk\bin\java.exe'
     $kotlin = Join-Path $Cache 'kotlinc'
@@ -47,11 +54,19 @@ try {
     & "$Cache\jdk\bin\javac.exe" -encoding UTF-8 -cp "$Cache\android\android.jar" -d $prefClasses tests\JsonIgnore.java @hostJava
     $cp = (@($prefClasses) + $deps) -join ';'
     $common = @('-cp', "$kotlin\lib\*", 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler', '-kotlin-home', $kotlin, '-jvm-target', '1.8')
-    Write-Host "Checking the JavaScript embedded in $jar"
-    & $java '-Dfile.encoding=UTF-8' -cp "$jar;$kotlin\lib\kotlin-stdlib.jar;$Cache\json.jar" tests\ExportProbe.java
-    $baseline = Join-Path $PSScriptRoot 'dist\tachiyomi-all.mangafireweb-v1.6.8.jar'
-    & $java '-Dfile.encoding=UTF-8' -cp "$baseline;$kotlin\lib\kotlin-stdlib.jar;$Cache\json.jar" tests\ExportProbe.java baseline-1.6.8
-    & $java '-Dfile.encoding=UTF-8' -cp "$Cache\apk-parser.jar" tests\CheckPackage.java $jar
+    $packages = @()
+    if ($original) {
+        Write-Host "Checking the JavaScript embedded in $jar"
+        & $java '-Dfile.encoding=UTF-8' -cp "$jar;$kotlin\lib\kotlin-stdlib.jar;$Cache\json.jar" tests\ExportProbe.java
+        $baseline = Join-Path $PSScriptRoot 'dist\tachiyomi-all.mangafireweb-v1.6.8.jar'
+        & $java '-Dfile.encoding=UTF-8' -cp "$baseline;$kotlin\lib\kotlin-stdlib.jar;$Cache\json.jar" tests\ExportProbe.java baseline-1.6.8
+        $packages += $jar
+    }
+    foreach ($slug in $sites) {
+        $base = "dist\tachiyomi-en.$slug-v$($catalog[$slug].version)"
+        $packages += "$base.jar", "$base.apk"
+    }
+    & $java '-Dfile.encoding=UTF-8' -cp "$Cache\apk-parser.jar" tests\CheckPackage.java @packages
     $dom = Get-Content -Raw 'tools\dom-test.json' | ConvertFrom-Json
     $archive = Join-Path $Cache $dom.name
     if (-not (Test-Path -LiteralPath $archive)) {
@@ -62,12 +77,28 @@ try {
     }
     tar.exe -xf $archive -C $run --strip-components 1 package/worker.js package/LICENSE
     Copy-Item -LiteralPath "$run\worker.js" -Destination "$run\worker.mjs" -Force
-    node.exe tests\dom.mjs "$run\worker.mjs"
+    if ($original) { node.exe tests\dom.mjs "$run\worker.mjs" }
     Write-Host "Compiling Tachimanga's host API and running the source integration tests."
     & $java @common -nowarn -classpath $cp -d "$run\host.jar" @hostKotlin tests\host
-    $testcp = "$run\host.jar;$jar;$cp;$kotlin\lib\kotlin-stdlib.jar;$kotlin\lib\kotlin-reflect.jar"
-    & $java @common "-Xfriend-paths=$jar" -classpath "$testcp;$metadata" -d "$run\checks.jar" tests\HostTest.kt
-    & $java '-Dfile.encoding=UTF-8' -cp "$run\checks.jar;$testcp" test.mangafireweb.HostTestKt $jar
+    $hostcp = "$run\host.jar;$cp;$kotlin\lib\kotlin-stdlib.jar;$kotlin\lib\kotlin-reflect.jar"
+    if ($original) {
+        $testcp = "$hostcp;$jar"
+        & $java @common "-Xfriend-paths=$jar" -classpath "$testcp;$metadata" -d "$run\checks.jar" tests\HostTest.kt
+        & $java '-Dfile.encoding=UTF-8' -cp "$run\checks.jar;$testcp" test.mangafireweb.HostTestKt $jar
+    }
+    if ($sites.Count) {
+        # Source factories are loaded from their real signed packages in isolation.
+        $sitecp = "$hostcp;$Cache\jsoup-1.17.2.jar"
+        & $java @common -classpath $sitecp -d "$run\sites.jar" tests\sites
+        & $java '-Dfile.encoding=UTF-8' '-Xverify:all' -cp "$run\sites.jar;$sitecp" test.sites.SiteTestKt @sites
+        # The extension API uses OkHttp 4. Tachimanga resolves HTTP calls
+        # against the newer JVM runtime included in its server build.
+        Write-Host "Checking the English sources with Tachimanga's OkHttp 5 runtime."
+        $runtime = $sitecp.Replace("$Cache\okhttp.jar", "$hostDir\okhttp-5.0.0-alpha.14.jar").
+            Replace("$Cache\okio.jar", "$hostDir\okio-jvm-3.9.0.jar")
+        & $java '-Dfile.encoding=UTF-8' '-Xverify:all' -cp "$run\sites.jar;$runtime" test.sites.SiteTestKt @sites
+        foreach ($slug in $sites) { node.exe "tests\sites\$slug.mjs" }
+    }
 } finally {
     Pop-Location
 }

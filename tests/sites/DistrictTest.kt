@@ -188,6 +188,13 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
     check(chapters.map { it.url }.distinct().size == 4 && chapters[2].scanlator == "Example Scans")
     check(chapters.first().date_upload == Instant.parse("2024-02-29T00:00:00Z").toEpochMilli())
     check(chapters.first().scanlator == null && source.getChapterUrl(chapters.first()) == "$home${path}chapter-9-5/")
+    // MangaDistrict sometimes puts a volume slug between the series and
+    // chapter slugs. Keep those releases instead of rejecting the whole list
+    // as incomplete.
+    html = series.replace("/series/river/chapter-9-alt/", "/series/river/v1/chapter-9-alt/")
+    val nested = source.getMangaUpdate(direct, emptyList(), false, true).chapters
+    check(nested.any { it.url == "/series/river/v1/chapter-9-alt/" })
+    html = series
     check(source.getMangaUpdate(direct, chapters, true, false).chapters === chapters)
     html = series.replace("2024-02-29", "2023-02-29").replace("2024-01-31", "2024-01-31T12:15:00Z")
     val differentDates = source.getMangaUpdate(direct, chapters, false, true).chapters

@@ -1,6 +1,6 @@
 # MangaDistrict Web
 
-This release adds edition-aware merged titles with reliable scanlator filters, including a fallback label for an untagged base edition, a targeted mature-title search retry, reduces direct HTML allocations, skips metadata thumbnails and prefers mature cover variants.
+This release adds edition-aware merged titles with reliable scanlator filters, supports volume-qualified chapter links used by uncensored quality variants, includes a fallback label for an untagged base edition, a targeted mature-title search retry, reduces direct HTML allocations, skips metadata thumbnails and prefers mature cover variants.
 
 [Open MangaDistrict](https://mangadistrict.com/) · [Tachimanga repository](https://github.com/sireghost/mangafire-tachimanga/raw/master/index.pb)
 
@@ -31,7 +31,7 @@ Turn on **Merge title variants** to combine matching entries such as an official
 
 A library refresh checks the website for chapters. A new chapter needs no extension update. MangaDistrict provides the cover and reader images. The source uses its original cover link where available and requests the complete chapter in **List style**.
 
-If a chapter is incomplete, refresh it or check the site in WebView. If a verification screen appears, complete it on the website. The source checks for gaps in numbered pages and discrepancies in chapter counts. If the site asks you to wait, retry after the indicated time. The extension does not automatically retry those requests.
+If a chapter list is incomplete, refresh it or check the site in WebView. Volume-qualified chapter links are supported, including the two quality variants used by some uncensored titles. If a verification screen appears, complete it on the website. The source checks for gaps in numbered pages and discrepancies in chapter counts. If the site asks you to wait, retry after the indicated time. The extension does not automatically retry those requests.
 
 ## Developer check
 

@@ -10,7 +10,11 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
-private val route = Regex("""/$SERIES/([^/\\?#]+)(?:/([^/\\?#]+))?/?""")
+// MangaDistrict chapter links can contain a volume segment between the
+// series slug and the chapter slug, such as
+// `/series/title/v1/chapter-10_1/`. Keep the first segment separate for
+// title validation and retain every later segment as the chapter path.
+private val route = Regex("""/$SERIES/([^/\\?#]+)(?:/([^\\?#]*[^/\\?#]))?/?""")
 private const val MERGED_PREFIX = "merged:"
 private val invalid = Regex("""(?i)%2f|%5c|%2e|[\x00-\x20\\]""")
 private fun segments(input: String): List<String>? {

@@ -1,5 +1,10 @@
 # Changelog
 
+## MangaDistrict Web 1.6.9
+
+- Support MangaDistrict chapter links that include a volume segment, such as `v1/chapter-10_1`, so uncensored and quality-variant titles load instead of reporting an incomplete chapter list.
+- Keep edition labels available for direct and merged titles after those nested chapter paths are parsed.
+
 ## Comix Web 1.6.4, MangaDistrict Web 1.6.8 and ToonGod Web 1.6.4
 
 - Reduce direct HTML parsing work by reusing selectors and avoiding a duplicate JSON object for every MangaDistrict chapter.

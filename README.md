@@ -46,6 +46,11 @@ Published repository
 Tachimanga repository URL  
 <https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/master/index.pb>
 
+For Tachimanga builds that show an empty list for protobuf repositories, use the legacy JSON index below. It is the compatibility format used by several Tachimanga repositories.
+
+Recommended Tachimanga URL  
+<https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/refs/heads/master/index.min.json>
+
 JSON fallback URL  
 <https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/master/index.min.json>
 

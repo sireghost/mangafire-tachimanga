@@ -1,5 +1,7 @@
 # MangaDistrict Web
 
+This release reduces direct HTML allocations, parallelizes merged-edition fetches and starts rendered-page checks sooner.
+
 [Open MangaDistrict](https://mangadistrict.com/) · [Tachimanga repository](https://github.com/sireghost/mangafire-tachimanga/raw/master/index.pb)
 
 In **Browse → Extensions**, enable **English** and allow mixed-content sources. Install **MangaDistrict Web** from this store. The purple icon shows a skyline over an open book. A different Manga District extension can stay installed.

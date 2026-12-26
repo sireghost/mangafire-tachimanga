@@ -1,5 +1,7 @@
 # ToonGod Web
 
+This release also reduces repeated WebView metadata work and starts rendered-page checks sooner.
+
 [Open ToonGod](https://www.toongod.org/home/) · [Tachimanga repository](https://github.com/sireghost/mangafire-tachimanga/raw/master/index.pb)
 
 In **Browse → Extensions**, enable **English** and allow mixed-content sources. Install **ToonGod Web**, marked with a gold crown over an open book. It has a separate source ID, so another ToonGod extension can stay installed.

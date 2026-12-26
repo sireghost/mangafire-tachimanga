@@ -92,20 +92,31 @@ internal fun mapTitle(item: JSONObject, full: Boolean) = SManga.create().apply {
 
 private val chapterNumber = Regex("""(?i)(?:^|\bch(?:apter)?\.?\s*#?\s*)(\d+(?:\.\d+)?)""")
 private val special = Regex("""(?i)\b(?:bonus|extra|special|side story|epilogue|prologue|part\s*\d+|one[- ]?shot)\b""")
-internal fun mapChapter(row: JSONObject, parent: String, dates: ChapterDates) = SChapter.create().apply {
-    url = chapterPath(row.getString("url"), parent) ?: throw IOException("Chapter did not belong to this title.")
-    val number = row.optString("number").trim()
-    name = listOf(row.optString("volume").trim(), number, row.optString("name").trim()).filter(String::isNotBlank)
-        .distinct().joinToString(" – ").ifEmpty { "Chapter" }
+internal fun mapChapter(urlValue: String, nameValue: String, dateValue: String, groupValue: String,
+                        parent: String, dates: ChapterDates, officialValue: Boolean = false) = SChapter.create().apply {
+    url = chapterPath(urlValue, parent) ?: throw IOException("Chapter did not belong to this title.")
+    val number = nameValue.trim()
+    name = number.ifBlank { "Chapter" }
     chapter_number = chapterNumber.find(number.ifBlank { name })?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
-    val group = row.optString("scanlator").trim()
+    val group = groupValue.trim()
     scanlator = when {
-        row.optBoolean("official") && !group.equals("Official", true) ->
+        officialValue && !group.equals("Official", true) ->
             if (group.isBlank()) "Official" else "Official · $group"
         else -> group.ifBlank { null }
     }
-    date_upload = dates.read(row.optString("date").trim(), url)
+    date_upload = dates.read(dateValue.trim(), url)
 }
+
+internal fun mapChapter(row: JSONObject, parent: String, dates: ChapterDates) = mapChapter(
+    row.getString("url"),
+    listOf(row.optString("volume").trim(), row.optString("number").trim(), row.optString("name").trim())
+        .filter(String::isNotBlank).distinct().joinToString(" – ").ifEmpty { "Chapter" },
+    row.optString("date"),
+    row.optString("scanlator"),
+    parent,
+    dates,
+    row.optBoolean("official"),
+)
 
 internal fun mergeReleases(releases: List<SChapter>, preferOfficial: Boolean): List<SChapter> {
     val groups = linkedMapOf<String, SChapter>()

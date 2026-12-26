@@ -1,5 +1,7 @@
 # Comix Web
 
+This release also reduces repeated WebView metadata work and starts rendered-page checks sooner.
+
 [Official Comix domain list](https://comix.name/) · [Tachimanga repository](https://github.com/sireghost/mangafire-tachimanga/raw/master/index.pb)
 
 In **Browse → Extensions**, enable **English** and allow mixed-content sources. Install **Comix Web** with the teal speech bubble and open book.

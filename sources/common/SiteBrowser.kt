@@ -150,7 +150,7 @@ internal object SiteBrowser : Browser {
     }
 }
 
-internal const val INITIAL_DELAY = 100L
+internal const val INITIAL_DELAY = 50L
 internal fun pollDelay(requested: Int, elapsed: Long): Long {
     val minimum = when {
         elapsed >= 5_000L -> 400

@@ -1,5 +1,12 @@
 # Changelog
 
+## Comix Web 1.6.2, MangaDistrict Web 1.6.3 and ToonGod Web 1.6.2
+
+- Reduce direct HTML parsing work by reusing selectors and avoiding a duplicate JSON object for every MangaDistrict chapter.
+- Fetch merged MangaDistrict title variants concurrently while preserving chapter order and scanlator labels.
+- Cache stable Madara title metadata during WebView chapter-list polling and start the first browser check sooner.
+- Keep all source IDs and existing library URLs unchanged.
+
 ## MangaDistrict Web 1.6.2
 
 - Add the opt-in **Merge title variants** setting. Matching official, fan and alternate MangaDistrict series are combined into one chapter list.

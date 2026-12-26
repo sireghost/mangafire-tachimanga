@@ -11,6 +11,9 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.source.online.HttpSource
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.Headers
@@ -58,6 +61,36 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
                     initialized = false
                 })
             }
+        }
+    }
+
+    private fun chapterCount(payload: JSONObject): Int =
+        payload.optJSONArray("chapterUrls")?.length() ?: payload.optJSONArray("chapters")?.length() ?: 0
+
+    private fun chapterUrlSet(payload: JSONObject): Set<String> {
+        val packed = payload.optJSONArray("chapterUrls")
+        if (packed != null) return (0 until packed.length()).mapTo(hashSetOf()) { packed.getString(it) }
+        val rows = payload.optJSONArray("chapters") ?: return emptySet()
+        return (0 until rows.length()).mapTo(hashSetOf()) { rows.getJSONObject(it).getString("url") }
+    }
+
+    private inline fun forEachChapter(payload: JSONObject, block: (String, String, String, String, Boolean) -> Unit) {
+        val urls = payload.optJSONArray("chapterUrls")
+        if (urls != null) {
+            val names = payload.getJSONArray("chapterNames")
+            val dates = payload.getJSONArray("chapterDates")
+            val groups = payload.getJSONArray("chapterGroups")
+            for (index in 0 until urls.length())
+                block(urls.getString(index), names.getString(index), dates.getString(index), groups.getString(index), false)
+            return
+        }
+        val rows = payload.optJSONArray("chapters") ?: return
+        for (index in 0 until rows.length()) {
+            val row = rows.getJSONObject(index)
+            block(row.getString("url"),
+                listOf(row.optString("volume").trim(), row.optString("number").trim(), row.optString("name").trim())
+                    .filter(String::isNotBlank).distinct().joinToString(" – ").ifEmpty { "Chapter" },
+                row.optString("date"), row.optString("scanlator"), row.optBoolean("official"))
         }
     }
 
@@ -158,8 +191,7 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
             // A re-sorted release may have moved into the new pages from
             // beyond the 80 links sent to the WebView. Drop the shortcut
             // and read once in full if a link reappears in the saved tail.
-            val fresh = payload.getJSONArray("chapters")
-            val urls = (0 until fresh.length()).mapTo(hashSetOf()) { fresh.getJSONObject(it).getString("url") }
+            val urls = chapterUrlSet(payload)
             if (chapters.asSequence().drop(cut).any { it.url in urls }) {
                 options.remove("previous")
                 options.remove("previousCount")
@@ -170,13 +202,13 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
         if (titlePath(info.getString("url")) != regularPath) throw IOException("Unexpected $name series change.")
         val details = if (fetchDetails) mapTitle(info, true) else manga
         if (!fetchChapters) return SMangaUpdate(details, chapters)
-        val list = payload.getJSONArray("chapters")
         val dates = ChapterDates(now, if (IS_COMIX) chapters.associateBy { it.url } else emptyMap())
-        if (list.length() == 0 && chapters.isNotEmpty())
+        if (chapterCount(payload) == 0 && chapters.isNotEmpty())
             throw IOException("$name returned no releases for this saved title. Please retry.")
         val edition = if (saved.showEdition) editionLabel(info.getString("title")) else null
-        val current = (0 until list.length()).map {
-            mapChapter(list.getJSONObject(it), regularPath, dates).apply {
+        val current = ArrayList<SChapter>(chapterCount(payload))
+        forEachChapter(payload) { urlValue, nameValue, dateValue, groupValue, officialValue ->
+            current += mapChapter(urlValue, nameValue, dateValue, groupValue, regularPath, dates, officialValue).apply {
                 if (scanlator == null && edition != null) scanlator = edition
             }
         }
@@ -201,7 +233,9 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
 
     private suspend fun updateMergedTitle(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean,
                                           fetchChapters: Boolean, paths: List<String>): SMangaUpdate {
-        val payloads = paths.map { browser.read(baseUrl + it, request("series").put("chapters", fetchChapters)) }
+        val payloads = coroutineScope {
+            paths.map { path -> async { browser.read(baseUrl + path, request("series").put("chapters", fetchChapters)) } }.awaitAll()
+        }
         payloads.forEachIndexed { index, payload ->
             if (titlePath(payload.getJSONObject("info").getString("url")) != paths[index])
                 throw IOException("Unexpected $name series change.")
@@ -227,12 +261,14 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
             val info = payload.getJSONObject("info")
             val path = titlePath(info.getString("url")) ?: throw IOException("Invalid $name title address.")
             val edition = if (saved.showEdition) editionLabel(info.getString("title")) else null
-            val list = payload.optJSONArray("chapters") ?: JSONArray()
-            (0 until list.length()).map { index ->
-                mapChapter(list.getJSONObject(index), path, ChapterDates(now)).apply {
+            val dates = ChapterDates(now)
+            val rows = ArrayList<SChapter>(chapterCount(payload))
+            forEachChapter(payload) { urlValue, nameValue, dateValue, groupValue, officialValue ->
+                rows += mapChapter(urlValue, nameValue, dateValue, groupValue, path, dates, officialValue).apply {
                     if (scanlator == null && edition != null) scanlator = edition
                 }
             }
+            rows
         }.distinctBy { it.url }
         if (current.isEmpty() && chapters.isNotEmpty()) throw IOException("$name returned no releases for this saved title. Please retry.")
         return SMangaUpdate(details, current)

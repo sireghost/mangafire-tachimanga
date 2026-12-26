@@ -6,6 +6,8 @@ function makeSiteReader(options, dom) {
     const prefix = '/' + options.series + '/';
     const clean = s => s.replace(/\/+$/, '') + '/';
     const series = value => value.startsWith(prefix) && /^[^/?#]+\/?$/.test(value.slice(prefix.length));
+    let cachedInfo = null;
+    let cachedInfoPath = '';
     const fullCover = url => options.fullCovers !== false && toon
         ? url.replace(/-\d+x\d+(?=\.(?:jpe?g|png|webp)(?:[?#]|$))/i, '') : url;
 
@@ -90,6 +92,8 @@ function makeSiteReader(options, dom) {
     }
 
     function info() {
+        const currentPath = clean(location.pathname);
+        if (!options.chapters && cachedInfo && cachedInfoPath === currentPath) return cachedInfo;
         const title = txt('h1.mtp-title, .post-title h1, h1');
         if (!title || !series(location.pathname)) return null;
         const fields = credits(document);
@@ -97,13 +101,18 @@ function makeSiteReader(options, dom) {
         const genres = unique(all('.mtp-genres .mtp-chip, .genres-content a').map(text)).join(', ');
         const poster = options.fullCovers !== false && absolute(attr(one('meta[property="og:image"]'), 'content'));
         const cover = poster || fullCover(image(one('.mtp-cover img, .summary_image img'), options.fullCovers !== false));
-        return {count: fields.chapters || '', info: {
-            url: clean(location.pathname), title, cover, description,
+        const result = {count: fields.chapters || '', info: {
+            url: currentPath, title, cover, description,
             author: fields.author || fields.authors || '',
             artist: fields.artist || fields.artists || '',
             status: txt('.mtp-status') || fields.status || '',
             genres: genres || fields.genres || fields.genre || ''
         }};
+        if (!options.chapters) {
+            cachedInfo = result;
+            cachedInfoPath = currentPath;
+        }
+        return result;
     }
 
     function chapters() {

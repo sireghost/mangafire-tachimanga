@@ -1,2 +1,2 @@
-568f46a89bd9612ec0fc65e88669f14c0391ffbe0c6d62ec011d1c188e940405  tachiyomi-en.toongodweb-v1.6.1.jar
-227b13b27335b77db918302f8ba3ab3bfe6e53e2898196b024d570d049afb193  tachiyomi-en.toongodweb-v1.6.1.apk
+dba4ffb91590a4ec44c1d234aa2d474f65b031f30f5f0321a5baa7ec92de7bdb  tachiyomi-en.toongodweb-v1.6.2.jar
+dfc40a022c2975a094e0e90abeec7f42bf4d72c16812db38d12b9620c24c7a02  tachiyomi-en.toongodweb-v1.6.2.apk

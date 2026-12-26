@@ -34,7 +34,12 @@ try {
         'json.jar', 'android\android.jar', 'okhttp.jar', 'okio.jar', 'coroutines.jar', 'serialization.jar',
         'serialization-core.jar', 'injekt-api.jar', 'injekt-core.jar', 'rxjava.jar'
     ) | ForEach-Object { Join-Path $Cache $_ }
-    $cp = $deps -join ';'
+    $hostJava = @($files | Where-Object { $_.EndsWith('.java') })
+    $hostKotlin = @($files | Where-Object { $_.EndsWith('.kt') })
+    $prefClasses = Join-Path $run 'preferences'
+    New-Item -ItemType Directory -Force -Path $prefClasses | Out-Null
+    & "$Cache\jdk\bin\javac.exe" -encoding UTF-8 -cp "$Cache\android\android.jar" -d $prefClasses tests\JsonIgnore.java @hostJava
+    $cp = (@($prefClasses) + $deps) -join ';'
     $common = @('-cp', "$kotlin\lib\*", 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler', '-kotlin-home', $kotlin, '-jvm-target', '1.8')
     Write-Host "Checking the JavaScript embedded in $jar"
     & $java '-Dfile.encoding=UTF-8' -cp "$jar;$kotlin\lib\kotlin-stdlib.jar;$Cache\json.jar" tests\ExportProbe.java
@@ -53,7 +58,7 @@ try {
     Copy-Item -LiteralPath "$run\worker.js" -Destination "$run\worker.mjs" -Force
     node.exe tests\dom.mjs "$run\worker.mjs"
     Write-Host "Compiling Tachimanga's host API and running the source integration tests."
-    & $java @common -nowarn -classpath $cp -d "$run\host.jar" @files tests\host
+    & $java @common -nowarn -classpath $cp -d "$run\host.jar" @hostKotlin tests\host
     $testcp = "$run\host.jar;$jar;$cp;$kotlin\lib\kotlin-stdlib.jar;$kotlin\lib\kotlin-reflect.jar"
     & $java @common "-Xfriend-paths=$jar" -classpath $testcp -d "$run\checks.jar" tests\HostTest.kt
     & $java '-Dfile.encoding=UTF-8' -cp "$run\checks.jar;$testcp" test.mangafireweb.HostTestKt $jar

@@ -13,11 +13,26 @@ Add this [extension repository](https://tachimanga.app/help/guides/repositories.
 3. Go to **Browse → Sources** and open **MangaFire Web** under your language. Check the bottom of **Filters** for the running build. A local import can leave the Extensions list showing the original version.
 4. Open **Popular** or **Latest**, search for a title, then open a chapter. You can also paste a MangaFire `https://mangafire.to/title/…` link into source search.
 
-For manual installation, save [the signed APK](dist/tachiyomi-all.mangafireweb-v1.6.9.apk) in Files and use **Browse → Extensions → +**. The [repository JAR](dist/tachiyomi-all.mangafireweb-v1.6.9.jar) has a text XML manifest starting in 1.6.9. Older JARs could fail with “Content is not allowed in prolog.”
+For manual installation, save [the signed APK](dist/tachiyomi-all.mangafireweb-v1.6.10.apk) in Files and use **Browse → Extensions → +**. The [repository JAR](dist/tachiyomi-all.mangafireweb-v1.6.10.jar) has a text XML manifest starting in 1.6.9. Older JARs could fail with “Content is not allowed in prolog.”
 
 This package has its own source IDs. Installing it leaves existing MangaFire library entries on their original source. To move those entries, use [Tachimanga’s source migration](https://tachimanga.app/help/guides/source-migration.html) after confirming you can open a chapter.
 
 For bulk migration, put **MangaFire Web** in the correct language first, choose **Use first source with alternative**, and wait for matching to finish. Review the matches and enable the backup before confirming. Tachimanga selects the matches and transfers progress. Downloaded chapters do not transfer.
+
+## Source settings
+
+Open the settings for **MangaFire Web** in the language you use. Each language saves its own choices. If the screen was open during an update, reopen it or tap **Refresh**.
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| Content rating | All ratings | Sets the default for Popular, Latest, search and migration. Filters can override it for one search. |
+| Prefer volume releases | Off | Keeps chapters with volume labels when present. Series without those labels keep all releases. |
+| Merge duplicate chapters | Off | Keeps both releases by default. When on, combines official and unofficial releases of the same numbered chapter. |
+| Prefer official chapters | Off | Chooses official releases when merging. When off, unofficial releases take priority. Single releases stay visible either way. |
+| Fast chapter refresh | On | Checks the latest releases and reuses a complete, matching history for up to 24 hours. Turn off to check every page. |
+| Retry missing titles | On | With All ratings and default filters, looks for an exact 18+ match when the first search page lacks one. |
+
+After changing release settings, refresh the chapter list. Back up your library before hiding releases. Tachimanga can remove progress and download records for chapters that leave the list. Reversing the setting restores available releases on the next refresh.
 
 ## What it supports
 

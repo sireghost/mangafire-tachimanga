@@ -2,9 +2,14 @@ package test.mangafireweb
 
 import android.app.Application
 import android.webkit.WebView
+import androidx.preference.ListPreference
+import androidx.preference.PreferenceScreen
+import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.extension.all.mangafireweb.*
 import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.SourceFactory
+import eu.kanade.tachiyomi.source.getPreferenceKey
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
@@ -156,10 +161,89 @@ private suspend fun checkMigrationSearch() {
     check(searchTitle(" [18+] ") == "[18+]")
 }
 
+private suspend fun checkSettings(app: Application, factory: SourceFactory) {
+    val playback = Playback()
+    val source = MangaFire(Edition.EN, playback)
+    fun screen(source: ConfigurableSource): PreferenceScreen {
+        val screen = PreferenceScreen(app)
+        screen.sharedPreferences = app.getSharedPreferences(source.getPreferenceKey(), 0)
+        source.setupPreferenceScreen(screen)
+        return screen
+    }
+    val controls = screen(source).preferences.associateBy { it.key }
+    check(controls.size == 6 && controls.values.all { it.isVisible && it.title.isNotBlank() && it.summary.isNotBlank() })
+    val rating = controls.getValue("content_rating") as ListPreference
+    check(rating.entries.size == 7 && rating.entryValues.size == rating.entries.size)
+    check(rating.currentValue == ALL_RATINGS)
+    check(controls.values.filterIsInstance<SwitchPreferenceCompat>().size == 5)
+    fun change(key: String, value: Any) {
+        val pref = controls.getValue(key)
+        check(pref.callChangeListener(value))
+        pref.saveNewValue(value)
+        check(pref.currentValue == value)
+    }
+    check(controls.getValue("merge_duplicates").currentValue == false)
+    check(controls.getValue("prefer_volumes").currentValue == false)
+    check(controls.getValue("fast_refresh").currentValue == true)
+    check(controls.getValue("targeted_search").currentValue == true)
+    change("content_rating", "pornographic")
+    val reloaded = factory.createSources()
+    check(reloaded.all { it is ConfigurableSource })
+    val english = reloaded.single { it.lang == "en" } as ConfigurableSource
+    val french = reloaded.single { it.lang == "fr" } as ConfigurableSource
+    check(screen(english).preferences.first().currentValue == "pornographic")
+    check(screen(french).preferences.first().currentValue == ALL_RATINGS)
+    check(english.getFilterList().filterIsInstance<ContentRating>().single().state == 5)
+    check(french.getFilterList().filterIsInstance<ContentRating>().single().state == 0)
+    source.getPopularManga(1)
+    source.getLatestUpdates(1)
+    source.getSearchManga(1, "A query", FilterList())
+    source.getSearchManga(1, "A query", source.getFilterList())
+    check(playback.requests.size == 4 && playback.requests.all {
+        it.first.toHttpUrl().queryParameter("content_rating") == "pornographic"
+    })
+    val once = source.getFilterList()
+    once.filterIsInstance<ContentRating>().single().state = 2
+    source.getSearchManga(1, "A query", once)
+    check(playback.requests.last().first.toHttpUrl().queryParameter("content_rating") == "safe")
+    check(rating.currentValue == "pornographic")
+    change("content_rating", ALL_RATINGS)
+    change("targeted_search", false)
+    val count = playback.requests.size
+    source.getSearchManga(1, "No match", FilterList())
+    check(playback.requests.size == count + 1)
+    change("targeted_search", true)
+    val manga = SManga.create().apply { url = path; title = "Example" }
+    val first = source.getMangaUpdate(manga, emptyList(), true, true)
+    check(!playback.requests.last().second.getBoolean("mergeDuplicates"))
+    change("merge_duplicates", true)
+    val merged = source.getMangaUpdate(manga, first.chapters, false, true)
+    check(!playback.requests.last().second.has("previous"))
+    check(playback.requests.last().second.getBoolean("mergeDuplicates"))
+    source.getMangaUpdate(manga, merged.chapters, true, true)
+    check(playback.requests.last().second.has("previous"))
+    change("fast_refresh", false)
+    source.getMangaUpdate(manga, merged.chapters, true, true)
+    check(!playback.requests.last().second.has("previous"))
+    change("fast_refresh", true)
+    change("prefer_official", true)
+    val official = source.getMangaUpdate(manga, merged.chapters, false, true)
+    check(!playback.requests.last().second.has("previous") && playback.requests.last().second.getBoolean("preferOfficial"))
+    change("prefer_volumes", true)
+    val volumes = source.getMangaUpdate(manga, official.chapters, false, true)
+    check(!playback.requests.last().second.has("previous") && playback.requests.last().second.getBoolean("preferVolumes"))
+    change("prefer_volumes", false)
+    change("merge_duplicates", false)
+    change("prefer_official", false)
+    source.getMangaUpdate(manga, volumes.chapters, false, true)
+    check(!playback.requests.last().second.has("previous"))
+}
+
 fun main(args: Array<String>) = runBlocking {
     TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
     Injekt.addSingleton(NetworkHelper())
-    Injekt.addSingleton(Application())
+    val app = Application()
+    Injekt.addSingleton(app)
     val className = "eu.kanade.tachiyomi.extension.all.mangafireweb.MangaFireFactory"
     val clazz = Class.forName(className)
     check(File(requireNotNull(clazz.protectionDomain).codeSource.location.toURI()).canonicalFile == File(args.single()).canonicalFile)
@@ -202,6 +286,8 @@ fun main(args: Array<String>) = runBlocking {
     println("Passed simultaneous reading, chapter refresh, bounded search concurrency and queued cancellation.")
     checkMigrationSearch()
     println("Passed bulk-search defaults, ranking, edition tags, targeted fallback and safe-filter isolation.")
+    checkSettings(app, factory)
+    println("Passed six host settings, preference save/reload, per-language isolation and chapter history invalidation.")
 
     val playback = Playback()
     val source: HttpSource = MangaFire(Edition.EN, playback)
@@ -209,7 +295,9 @@ fun main(args: Array<String>) = runBlocking {
     check(page.hasNextPage && page.mangas.single().thumbnail_url == cover)
     check(playback.requests.last().first.toHttpUrl().queryParameter("sort") == "views_30d:desc")
     source.getLatestUpdates(2)
-    check(playback.requests.last().first == "$SITE/browse?languages=en&page=2")
+    val latest = playback.requests.last().first.toHttpUrl()
+    check(latest.queryParameter("languages") == "en" && latest.queryParameter("page") == "2")
+    check(latest.queryParameter("content_rating") == ALL_RATINGS && latest.queryParameter("sort") == null)
     val filters = source.getFilterList()
     filters.filterIsInstance<Genre>().single().state = 1
     source.getSearchManga(1, "T + A & 日本語?", filters)

@@ -95,7 +95,43 @@ function makeMangaFireReader(options) {
     let changedAt = 0, originalLanguage = null, restoreStage = 0, pending = null;
     let requestedAt = 0, sawBusy = false;
     const old = options.previous || [];
-    const recent = [];
+    // Apply display preferences across page boundaries. Keep unnumbered
+    // specials, decimal chapters and chapter numbers reused in other volumes.
+    function selectedReleases() {
+        let releases = Array.from(chapters.values());
+        if (options.preferVolumes) {
+            const collected = releases.filter(row => row.volume);
+            if (collected.length) releases = collected;
+        }
+        if (!options.mergeDuplicates) return releases;
+        const groups = new Map();
+        for (const row of releases) {
+            const match = row.number.match(/^(?:Ch(?:apter)?\.?\s*#?\s*)?(\d+(?:\.\d+)?)$/i);
+            if (!match || /\b(?:bonus|extra|special|side story|epilogue|prologue|part\s*\d+)\b/i.test(row.name)) continue;
+            const number = match[1];
+            if (!groups.has(number)) groups.set(number, []);
+            groups.get(number).push(row);
+        }
+        const chosen = new Map();
+        const hidden = new Set();
+        for (const group of groups.values()) {
+            if (group.length < 2) continue;
+            const volumes = unique(group.map(row => row.volume));
+            const buckets = new Map();
+            for (const row of group) {
+                const key = volumes.length > 1 ? row.volume : '';
+                if (!buckets.has(key)) buckets.set(key, []);
+                buckets.get(key).push(row);
+            }
+            for (const versions of buckets.values()) {
+                if (!versions.some(row => row.official) || !versions.some(row => !row.official)) continue;
+                const preferred = versions.find(row => row.official === !!options.preferOfficial);
+                chosen.set(versions[0], preferred);
+                for (const other of versions.slice(1)) hidden.add(other);
+            }
+        }
+        return releases.filter(row => !hidden.has(row)).map(row => chosen.get(row) || row);
+    }
 
     function chooseLanguage(button, target, restoring) {
         if (button.disabled) return false;
@@ -188,10 +224,6 @@ function makeMangaFireReader(options) {
             if (!/^\/title\/[^/]+\/chapter\/[^/]+\/?$/.test(url)) {
                 return finish(error('Invalid chapter link on page ' + expected + '.'));
             }
-            if (old.length >= 20 && !chapters.has(url)) {
-                recent.push(url);
-                if (recent.length > 20) recent.shift();
-            }
             const row = link.closest('.chapter');
             const number = txt('.chapter__label', link);
             chapters.set(url, {
@@ -203,14 +235,18 @@ function makeMangaFireReader(options) {
         if (chapters.size === before) return finish(error('Chapter pagination did not advance.'));
         // Only a matching suffix can join the two lists. A match in the
         // middle could discard changes further down the freshly read page.
-        let resume = 0;
-        if (nav.next && recent.length === 20) {
+        let resume = 0, selected = null;
+        // Compare the same filtered order that the host saved. Bound the work
+        // when a changed list forces a complete scan of a long series.
+        if (nav.next && old.length >= 20 && chapters.size <= 240) {
+            selected = selectedReleases();
+            const recent = selected.slice(-20).map(row => row.url);
             const start = old.indexOf(recent[0]);
-            if (start >= 0 && recent.every((url, i) => old[start + i] === url) &&
+            if (recent.length === 20 && start >= 0 && recent.every((url, i) => old[start + i] === url) &&
                 start + 20 < (options.previousCount || old.length)) resume = start + 20;
         }
         if (!nav.next || resume) {
-            return finish(done({ info, chapters: Array.from(chapters.values()), resume }));
+            return finish(done({ info, chapters: selected || selectedReleases(), resume }));
         }
         if (expected >= 500) return finish(error('MangaFire returned too many chapter pages.'));
         previousFirst = rows[0].pathname;

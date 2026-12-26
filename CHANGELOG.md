@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.10
+
+- Add six persistent Tachimanga source settings for each language. Select a default content rating, prefer volume releases, merge duplicates, prioritize official releases, control fast refresh and retry missing titles.
+- Keep both release types by default. Refresh the chapter list after changing which releases to show. The extension rechecks the full list when release settings change.
+- Apply saved rating choices to Popular, Latest, search and migration. A search-specific rating takes priority.
+
 ## 1.6.9
 
 - Ship a UTF-8 XML manifest in the repository JAR to fix the prolog error. Keep the APK manifest in Android format. Mark the mixed catalog consistently in both packages.

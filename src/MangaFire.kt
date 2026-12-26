@@ -1,5 +1,7 @@
 package eu.kanade.tachiyomi.extension.all.mangafireweb
 
+import androidx.preference.PreferenceScreen
+import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceFactory
 import eu.kanade.tachiyomi.source.model.Filter
@@ -36,9 +38,9 @@ class MangaFireFactory : SourceFactory {
     override fun createSources(): List<Source> = Edition.values().map { MangaFire(it) }
 }
 
-private const val ALL_RATINGS = "safe,suggestive,erotica,pornographic"
+internal const val ALL_RATINGS = "safe,suggestive,erotica,pornographic"
 private const val ADULT_RATINGS = "erotica,pornographic"
-private val contentRatings = linkedMapOf(
+internal val contentRatings = linkedMapOf(
     "All ratings" to ALL_RATINGS,
     "Safe + Suggestive" to "safe,suggestive",
     "Safe only" to "safe",
@@ -138,26 +140,31 @@ internal fun browseUrl(
 internal class MangaFire(
     private val edition: Edition,
     private val browser: Browser = SiteBrowser,
-) : HttpSource() {
+) : HttpSource(), ConfigurableSource {
     override val name = "MangaFire Web"
     override val lang = edition.code
     override val baseUrl = SITE
     override val supportsLatest = true
+    private val settings by lazy { SourceSettings(id) }
+
+    override fun setupPreferenceScreen(screen: PreferenceScreen) = settings.populate(screen)
 
     override fun headersBuilder(): Headers.Builder = super.headersBuilder()
         .set("Referer", "$baseUrl/")
 
     override fun getFilterList() = FilterList(
-        ContentRating(), Genre(), MangaType(), ReleaseStatus(),
+        ContentRating().apply { state = contentRatings.values.indexOf(settings.rating) },
+        Genre(), MangaType(), ReleaseStatus(),
         YearFrom(), YearTo(), MinChapters(), MaxChapters(), Order(),
         // The app can retain the original installed version after local upgrades.
         Filter.Header("$name $BUILD_VERSION"),
     )
 
     override suspend fun getPopularManga(page: Int) =
-        catalog(browseUrl(edition, page, order = "views_30d:desc"))
+        catalog(browseUrl(edition, page, order = "views_30d:desc", contentRating = settings.rating))
 
-    override suspend fun getLatestUpdates(page: Int) = catalog(browseUrl(edition, page))
+    override suspend fun getLatestUpdates(page: Int) =
+        catalog(browseUrl(edition, page, contentRating = settings.rating))
 
     override suspend fun getSearchManga(page: Int, query: String, filters: FilterList): MangasPage {
         val direct = seriesPath(query.trim())
@@ -166,7 +173,7 @@ internal class MangaFire(
             val info = browser.read("$baseUrl$direct", options("series")).getJSONObject("info")
             return MangasPage(listOf(parseManga(info, true)), false)
         }
-        val contentRating = filters.filterIsInstance<ContentRating>().firstOrNull()?.state ?: 0
+        val contentRating = filters.filterIsInstance<ContentRating>().firstOrNull()?.state
         val order = filters.filterIsInstance<Order>().firstOrNull()?.state ?: 0
         val genre = filters.filterIsInstance<Genre>().firstOrNull()?.state ?: 0
         val type = filters.filterIsInstance<MangaType>().firstOrNull()?.state ?: 0
@@ -176,7 +183,7 @@ internal class MangaFire(
         val minChapters = filters.filterIsInstance<MinChapters>().firstOrNull()?.state.orEmpty()
         val maxChapters = filters.filterIsInstance<MaxChapters>().firstOrNull()?.state.orEmpty()
         val term = searchTitle(query)
-        val rating = contentRatings.values.elementAtOrNull(contentRating) ?: ALL_RATINGS
+        val rating = contentRating?.let { contentRatings.values.elementAtOrNull(it) } ?: settings.rating
         fun url(ratings: String) = browseUrl(
             edition, page, term, sorts.values.elementAtOrNull(order).orEmpty(),
             genres.values.elementAtOrNull(genre).orEmpty(),
@@ -201,6 +208,7 @@ internal class MangaFire(
         // A broad search can return thousands of loosely related titles. Try
         // just one narrower search on a miss. Never promote a fuzzy result or
         // retry refusals, timeouts, or verification pages as another request.
+        if (!settings.targetedSearch) return results
         val extra = try {
             catalog(url(ADULT_RATINGS)).mangas.filter(::matches)
         } catch (e: IOException) {
@@ -230,7 +238,11 @@ internal class MangaFire(
         // A metadata refresh often accompanies a chapter refresh. Both can
         // recheck the newest releases and reuse a verified, complete history.
         val now = System.currentTimeMillis()
-        val checked = if (fetchChapters) chapters.checkedAt(edition, path, now) else null
+        val selection = settings.chapters()
+        if (fetchChapters) selection.applyTo(request)
+        val checked = if (fetchChapters && selection.fast) {
+            chapters.checkedAt(edition, path, now, selection.historyKey)
+        } else null
         if (checked != null) {
             request.put("previous", JSONArray(chapters.take(80).map { it.url }))
             request.put("previousCount", chapters.size)
@@ -250,7 +262,8 @@ internal class MangaFire(
             if (resume != 0) throw IOException("Chapter order changed during refresh. Please retry.")
             fresh
         }
-        val complete = all.distinctBy { it.url }.markComplete(edition, if (resume == 0) now else checkNotNull(checked))
+        val complete = all.distinctBy { it.url }
+            .markComplete(edition, if (resume == 0) now else checkNotNull(checked), selection.historyKey)
         return SMangaUpdate(info, complete)
     }
 

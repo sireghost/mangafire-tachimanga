@@ -94,10 +94,12 @@ test('series metadata is independent of chapter loading', () => {
     assert.equal(info.genres, 'Action');
 });
 
-function library(count, previous = [], { busy, urlFor = i => series + '/chapter/x' + i, bridge } = {}) {
+function library(count, previous = [], { busy, urlFor = i => series + '/chapter/x' + i, bridge,
+    preferences = {}, release = () => ({}) } = {}) {
     const f = fixture(header + '<section class="chapters"><div class="chapters__toolbar">' +
         '<button aria-label="Language: English"><span class="dropdown__value">English</span></button></div>' +
-        '<div id="rows" class="chapters__list"></div><nav class="pagination"></nav></section>', { previous }, bridge);
+        '<div id="rows" class="chapters__list"></div><nav class="pagination"></nav></section>',
+        { previous, ...preferences }, bridge);
     const doc = f.document;
     const list = doc.querySelector('#rows');
     if (busy !== undefined) list.setAttribute('aria-busy', String(busy));
@@ -106,9 +108,14 @@ function library(count, previous = [], { busy, urlFor = i => series + '/chapter/
         visited.push(number);
         let rows = '';
         for (let i = (number - 1) * 20; i < Math.min(number * 20, count); i++) {
+            const item = release(i);
             rows += '<div class="chapter"><a class="chapter__num" href="' + urlFor(i) + '">' +
-                '<img class="flag" src="https://flagcdn.com/w40/gb.png"><span class="chapter__label">Ch. ' +
-                (count - i) + '</span></a><span class="chapter__time">Yesterday</span></div>';
+                '<img class="flag" src="https://flagcdn.com/w40/gb.png"><span class="chapter__label">' +
+                (item.label ?? 'Ch. ' + (count - i)) + '</span>' +
+                (item.official ? '<span aria-label="Official"></span>' : '') +
+                (item.volume ? '<span class="chapter__vol">' + item.volume + '</span>' : '') +
+                (item.name ? '<span class="chapter__name">' + item.name + '</span>' : '') +
+                '</a><span class="chapter__time">Yesterday</span></div>';
         }
         doc.querySelector('#rows').innerHTML = rows;
         const nav = doc.querySelector('nav');
@@ -183,6 +190,60 @@ test('a stale library of only 20 releases cannot hide a new last page', () => {
     const f = library(21, old, { busy: false });
     assert.equal(f.run().chapters.length, 21);
     assert.deepEqual(f.visited, [1, 2]);
+});
+
+test('release controls keep both by default and merge across a page boundary only on request', () => {
+    const release = i => i === 19 || i === 20
+        ? { label: 'Ch. 25.5', official: i === 20, volume: 'Vol 2' } : {};
+    for (const mergeDuplicates of [false, true]) {
+        for (const preferOfficial of [false, true]) {
+            const { chapters } = library(42, [], { release, busy: false, preferences: {
+                mergeDuplicates, preferOfficial
+            } }).run();
+            assert.equal(chapters.length, mergeDuplicates ? 41 : 42);
+            assert.deepEqual(chapters.filter(ch => ch.number === 'Ch. 25.5').map(ch => ch.official),
+                mergeDuplicates ? [preferOfficial] : [false, true]);
+            assert.equal(chapters[18].number, 'Ch. 24');
+            assert.equal(chapters.at(-1).number, 'Ch. 1');
+        }
+    }
+});
+
+test('merge keeps separate volumes, single releases, specials and decimal chapters', () => {
+    const entries = [
+        { label: 'Ch. 1', volume: 'Vol 2', official: true }, { label: 'Ch. 1', volume: 'Vol 1' },
+        { label: 'Ch. 2', official: true }, { label: 'Ch. 2.5' },
+        { label: 'Special 1' }, { label: 'Special 1', official: true },
+        { label: 'Ch. 3', name: 'Bonus' }, { label: 'Ch. 3', official: true },
+        { label: 'Ch. 4', official: true }, { label: 'Ch. 4' },
+    ];
+    const { chapters } = library(entries.length, [], { release: i => entries[i],
+        preferences: { mergeDuplicates: true, preferOfficial: false } }).run();
+    assert.equal(chapters.length, entries.length - 1);
+    assert.ok(chapters.at(-1).url.endsWith('x9'));
+    assert.equal(chapters[2].official, true);
+});
+
+test('volume mode includes labeled releases and falls back when a series has no labels', () => {
+    const preferences = { preferVolumes: true };
+    const release = i => i >= 20 ? { volume: 'Vol 1' } : {};
+    const collected = library(32, [], { preferences, release }).run();
+    assert.equal(collected.chapters.length, 12);
+    assert.ok(collected.chapters.every(ch => ch.volume === 'Vol 1'));
+    assert.equal(library(32, [], { preferences }).run().chapters.length, 32);
+});
+
+test('merged history can resume only against the filtered release order', () => {
+    const preferences = { mergeDuplicates: true, preferOfficial: true };
+    const release = i => ({ label: 'Ch. ' + (60 - Math.floor(i / 2)), official: i % 2 === 1 });
+    const first = library(120, [], { preferences, release }).run().chapters;
+    const old = first.map(row => row.url);
+    assert.equal(old.length, 60);
+    const f = library(120, old, { preferences, release });
+    const update = f.run();
+    assert.equal(update.resume, 20);
+    assert.deepEqual(f.visited, [1, 2]);
+    assert.deepEqual(update.chapters.concat(first.slice(update.resume)), first);
 });
 
 test('language filter selects the requested edition and restores the original preference', () => {

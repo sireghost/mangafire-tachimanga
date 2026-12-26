@@ -1,5 +1,35 @@
 [
   {
+    "name": "ConfigurableSource.kt",
+    "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/server/src/main/kotlin/eu/kanade/tachiyomi/source/ConfigurableSource.kt",
+    "sha256": "aca5d467806f8e6ae6517437d7a14bcfeb406ce0c200762faa4bfb1a4c078e57"
+  },
+  {
+    "name": "Preference.java",
+    "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/AndroidCompat/src/main/java/androidx/preference/Preference.java",
+    "sha256": "0a7e110b0a204b33f665c2b04579e5c5d433bff482097ae70d00c5ddfe12360d"
+  },
+  {
+    "name": "PreferenceScreen.java",
+    "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/AndroidCompat/src/main/java/androidx/preference/PreferenceScreen.java",
+    "sha256": "ceaa72c645bff8414d87aee5d000e2866f4f1d14967ed9442daca8d68c38ec1a"
+  },
+  {
+    "name": "ListPreference.java",
+    "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/AndroidCompat/src/main/java/androidx/preference/ListPreference.java",
+    "sha256": "c299e4a85181306cfeef11a988c01944f6e44b19fd9e2780824707aed92bc3d7"
+  },
+  {
+    "name": "SwitchPreferenceCompat.java",
+    "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/AndroidCompat/src/main/java/androidx/preference/SwitchPreferenceCompat.java",
+    "sha256": "2ccded8a581e82deb02793285931b3824702407bd60b8175c9ad27843fccc634"
+  },
+  {
+    "name": "TwoStatePreference.java",
+    "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/AndroidCompat/src/main/java/androidx/preference/TwoStatePreference.java",
+    "sha256": "4b03d837f174ea6f82661105f96efed83fb83fb44a141c6d09dc558529707821"
+  },
+  {
     "name": "ProgressListener.kt",
     "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/server/src/main/kotlin/eu/kanade/tachiyomi/network/ProgressListener.kt",
     "sha256": "a42a1c653053608d5a4b593d7600708778d1cbb05a20391eef99678c868c1670"

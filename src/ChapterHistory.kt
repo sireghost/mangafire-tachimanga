@@ -15,17 +15,17 @@ private fun List<SChapter>.stamp(edition: Edition): String {
     return "${edition.code}:$size:$order"
 }
 
-internal fun List<SChapter>.checkedAt(edition: Edition, path: String, now: Long): Long? {
+internal fun List<SChapter>.checkedAt(edition: Edition, path: String, now: Long, selection: String = ""): Long? {
     if (size <= 20) return null
     val marker = (last().memo[HISTORY] as? JsonPrimitive)?.content ?: return null
     val checked = marker.substringBefore(':').toLongOrNull() ?: return null
-    if (now - checked !in 0 until RESCAN_AFTER || marker.substringAfter(':') != stamp(edition)) return null
+    if (now - checked !in 0 until RESCAN_AFTER || marker.substringAfter(':') != stamp(edition) + selection) return null
     return checked.takeIf { all { validChapter(it.url, path) } }
 }
 
-internal fun List<SChapter>.markComplete(edition: Edition, checked: Long): List<SChapter> {
+internal fun List<SChapter>.markComplete(edition: Edition, checked: Long, selection: String = ""): List<SChapter> {
     if (size <= 20) return this
-    val value = JsonPrimitive("$checked:" + stamp(edition))
+    val value = JsonPrimitive("$checked:" + stamp(edition) + selection)
     val tail = last()
     if (tail.memo[HISTORY] == value) return this
     // The host can keep the objects from the old list. Never modify those.

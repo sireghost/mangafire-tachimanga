@@ -164,6 +164,25 @@ internal fun mergedEditionLabel(title: String): String? {
     }
 }
 
+internal fun pathEditionLabel(path: String): String? {
+    val slug = path.substringAfter("/$SERIES/").substringBefore('/').lowercase(Locale.ROOT)
+    val labels = linkedSetOf<String>()
+    if ("unofficial" in slug) labels.add("unofficial")
+    else if ("official" in slug) labels.add("official")
+    if ("uncensored" in slug) labels.add("uncensored")
+    if ("fan" in slug) labels.add("fan")
+    return when {
+        "official" in labels && "uncensored" in labels -> "Official · Uncensored"
+        "unofficial" in labels && "uncensored" in labels -> "Unofficial · Uncensored"
+        "fan" in labels && "uncensored" in labels -> "Fan edition · Uncensored"
+        "official" in labels -> "Official"
+        "unofficial" in labels -> "Unofficial"
+        "fan" in labels -> "Fan edition"
+        "uncensored" in labels -> "Uncensored"
+        else -> null
+    }
+}
+
 private val genres: Map<String, String> = if (IS_COMIX) linkedMapOf(
     "Action" to "6", "Adult" to "87264", "Adventure" to "7", "Boys Love" to "8", "Comedy" to "9",
     "Crime" to "10", "Drama" to "11", "Ecchi" to "87265", "Fantasy" to "12", "Girls Love" to "13",

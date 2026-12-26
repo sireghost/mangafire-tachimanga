@@ -270,7 +270,7 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
         val current = payloads.flatMap { payload ->
             val info = payload.getJSONObject("info")
             val path = titlePath(info.getString("url")) ?: throw IOException("Invalid $name title address.")
-            val edition = if (saved.showEdition) mergedEditionLabel(info.getString("title")) else null
+            val edition = mergedEditionLabel(info.getString("title")) ?: pathEditionLabel(path)
             val dates = ChapterDates(now)
             val rows = ArrayList<SChapter>(chapterCount(payload))
             forEachChapter(payload) { urlValue, nameValue, dateValue, groupValue, officialValue ->

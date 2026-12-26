@@ -1,6 +1,6 @@
 # Changelog
 
-## Comix Web 1.6.4, MangaDistrict Web 1.6.6 and ToonGod Web 1.6.4
+## Comix Web 1.6.4, MangaDistrict Web 1.6.7 and ToonGod Web 1.6.4
 
 - Reduce direct HTML parsing work by reusing selectors and avoiding a duplicate JSON object for every MangaDistrict chapter.
 - Fetch merged MangaDistrict title variants concurrently while preserving chapter order and scanlator labels.
@@ -10,6 +10,7 @@
 - Prefer mature static cover variants when a site exposes them, avoiding a smaller default thumbnail.
 - Label merged MangaDistrict chapters by their source edition, including combined labels such as Official · Uncensored, so Tachimanga's scanlator filter can select each edition.
 - Recognize combined parenthetical edition tags when normalizing migration searches and merged-title matches.
+- Populate merged-edition scanlator labels from series slugs when the detail page omits its parenthetical edition tag.
 - Keep all source IDs and existing library URLs unchanged.
 
 ## MangaDistrict Web 1.6.2

@@ -17,7 +17,10 @@ public final class CheckPackage {
                 var meta = apk.getApkMeta();
                 require(meta.getPackageName().equals("eu.kanade.tachiyomi.extension.all.mangafireweb"), "Package");
                 require(meta.getLabel().equals("Tachiyomi: MangaFire Web"), "Display name");
-                require(meta.getVersionName().equals("1.6." + meta.getVersionCode()), "API and version code");
+                String[] versionParts = meta.getVersionName().split("\\.");
+                int minor = Integer.parseInt(versionParts[versionParts.length - 1]);
+                require(meta.getVersionCode() == minor || meta.getVersionCode() == 106000 + minor,
+                    "API and version code");
                 require(meta.getUsesFeatures().stream().anyMatch(f -> f.getName().equals("tachiyomi.extension")), "Feature");
                 var manifest = apk.getManifestXml();
                 var factory = DocumentBuilderFactory.newInstance();

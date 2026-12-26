@@ -1,0 +1,77 @@
+[
+  {
+    "name": "platform-35_r02.zip",
+    "url": "https://dl.google.com/android/repository/platform-35_r02.zip",
+    "sha256": "0988cacad01b38a18a47bac14a0695f246bc76c1b06c0eeb8eb0dc825ab0c8e0"
+  },
+  {
+    "name": "build-tools_r35_windows.zip",
+    "url": "https://dl.google.com/android/repository/build-tools_r35_windows.zip",
+    "sha256": "5753c679a1b90bcf6fbc9945a2ce39dfb9e74f1df0831a1e1866ae5b594326f0"
+  },
+  {
+    "name": "ext-160.aar",
+    "url": "https://jitpack.io/com/github/mihonapp/extensions-lib/1.6.0/extensions-lib-1.6.0.aar",
+    "sha256": "4cc1ec3ecadf7d741322795fff36e639cc6da24aa01dbc391445b2c49c8a899a"
+  },
+  {
+    "name": "rxjava.jar",
+    "url": "https://repo.maven.apache.org/maven2/io/reactivex/rxjava/1.3.8/rxjava-1.3.8.jar",
+    "sha256": "387df880f226b01cea4b1026d96d34e1da27d5801562742cfce0413c21ef7690"
+  },
+  {
+    "name": "okhttp.jar",
+    "url": "https://repo.maven.apache.org/maven2/com/squareup/okhttp3/okhttp/4.12.0/okhttp-4.12.0.jar",
+    "sha256": "b1050081b14bb7a3a7e55a4d3ef01b5dcfabc453b4573a4fc019767191d5f4e0"
+  },
+  {
+    "name": "okio.jar",
+    "url": "https://repo.maven.apache.org/maven2/com/squareup/okio/okio-jvm/3.6.0/okio-jvm-3.6.0.jar",
+    "sha256": "67543f0736fc422ae927ed0e504b98bc5e269fda0d3500579337cb713da28412"
+  },
+  {
+    "name": "json.jar",
+    "url": "https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar",
+    "sha256": "3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed"
+  },
+  {
+    "name": "apk-parser.jar",
+    "url": "https://repo.maven.apache.org/maven2/net/dongliu/apk-parser/2.6.10/apk-parser-2.6.10.jar",
+    "sha256": "4e07ef65005c0d7e7149f6e903828fdaa031f542ad3956f0d827197a5ccac640"
+  },
+  {
+    "name": "injekt-api.jar",
+    "url": "https://repo.maven.apache.org/maven2/uy/kohesive/injekt/injekt-api/1.16.1/injekt-api-1.16.1.jar",
+    "sha256": "ebdc6f061ca873b2440f9eef4d27c809bd66df77232afa4514f7c0ccfb4c78e4"
+  },
+  {
+    "name": "injekt-core.jar",
+    "url": "https://repo.maven.apache.org/maven2/uy/kohesive/injekt/injekt-core/1.16.1/injekt-core-1.16.1.jar",
+    "sha256": "dc7ac7533550a88c86519d1554f62083ab56e9ae5e56e0c4f200d41416962217"
+  },
+  {
+    "name": "kotlin-compiler.zip",
+    "url": "https://github.com/JetBrains/kotlin/releases/download/v2.4.0/kotlin-compiler-2.4.0.zip",
+    "sha256": "ba1b9e6eb6ddc3275079224f2e9ea4a2b02eef7d59ce2d38404f04b22613c20a"
+  },
+  {
+    "name": "coroutines.jar",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.10.2/kotlinx-coroutines-core-jvm-1.10.2.jar",
+    "sha256": "5ca175b38df331fd64155b35cd8cae1251fa9ee369709b36d42e0a288ccce3fd"
+  },
+  {
+    "name": "serialization.jar",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-serialization-json-jvm/1.7.3/kotlinx-serialization-json-jvm-1.7.3.jar",
+    "sha256": "b1e9138499ed8d20375edda3f2b1c95f3103a258eff6af9edc5ea07100f2b29c"
+  },
+  {
+    "name": "serialization-core.jar",
+    "url": "https://repo.maven.apache.org/maven2/org/jetbrains/kotlinx/kotlinx-serialization-core-jvm/1.7.3/kotlinx-serialization-core-jvm-1.7.3.jar",
+    "sha256": "f0adde45864144475385cf4aa7e0b7feb27f61fcf9472665ed98cc971b06b1eb"
+  },
+  {
+    "name": "r8.jar",
+    "url": "https://dl.google.com/dl/android/maven2/com/android/tools/r8/9.6.3/r8-9.6.3.jar",
+    "sha256": "1b6a1ae2e088c7821256c71e1e5df7b0d0b1e4ed397bede779bfe116754895ac"
+  }
+]

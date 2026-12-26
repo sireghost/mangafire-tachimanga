@@ -1,0 +1,77 @@
+[
+  {
+    "name": "ProgressListener.kt",
+    "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/server/src/main/kotlin/eu/kanade/tachiyomi/network/ProgressListener.kt",
+    "sha256": "a42a1c653053608d5a4b593d7600708778d1cbb05a20391eef99678c868c1670"
+  },
+  {
+    "name": "Source.kt",
+    "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/server/src/main/kotlin/eu/kanade/tachiyomi/source/Source.kt",
+    "sha256": "5aabc44326c52cb9f2c9ad7a69346b00743e0b2291c97698ae6234617265b4b4"
+  },
+  {
+    "name": "SourceFactory.kt",
+    "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/server/src/main/kotlin/eu/kanade/tachiyomi/source/SourceFactory.kt",
+    "sha256": "4ff3f8e591d8d059dc665735f0cb1a7fd478c00db73e7b3928b95407c383bc44"
+  },
+  {
+    "name": "CatalogueSource.kt",
+    "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/server/src/main/kotlin/eu/kanade/tachiyomi/source/CatalogueSource.kt",
+    "sha256": "58c7befbdc97500987b4ab7d3be2c68bb02f90c9728efb1efc6245bb91de3596"
+  },
+  {
+    "name": "HttpSource.kt",
+    "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/server/src/main/kotlin/eu/kanade/tachiyomi/source/online/HttpSource.kt",
+    "sha256": "6aa6366e7c1a899a51736fc8116481628f27a83333f957a97e21ec59cc86eac1"
+  },
+  {
+    "name": "SChapter.kt",
+    "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/server/src/main/kotlin/eu/kanade/tachiyomi/source/model/SChapter.kt",
+    "sha256": "38382fe8a6367bf5cd9f25fc266eb9991ce789f3cd1641956e02083e15a93d6b"
+  },
+  {
+    "name": "SChapterImpl.kt",
+    "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/server/src/main/kotlin/eu/kanade/tachiyomi/source/model/SChapterImpl.kt",
+    "sha256": "6cbed3aabf7505054d2b41fcfcd929ae4177efd489848d3183a54f4ee9a65c02"
+  },
+  {
+    "name": "SManga.kt",
+    "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/server/src/main/kotlin/eu/kanade/tachiyomi/source/model/SManga.kt",
+    "sha256": "5b757a4d36da9e9229346b761efe24f470c0ddf5e597f1ab5c89c1b729b34ea3"
+  },
+  {
+    "name": "SMangaImpl.kt",
+    "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/server/src/main/kotlin/eu/kanade/tachiyomi/source/model/SMangaImpl.kt",
+    "sha256": "288f1ee44cec07f49303f1cd5344bf888aa99394d9509a8f2ef496d7e0a8d85c"
+  },
+  {
+    "name": "SMangaUpdate.kt",
+    "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/server/src/main/kotlin/eu/kanade/tachiyomi/source/model/SMangaUpdate.kt",
+    "sha256": "cf10b401e1911d5edaf1acce5d3e7976f860febed6b36ac84f533fc9384860b0"
+  },
+  {
+    "name": "UpdateStrategy.kt",
+    "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/server/src/main/kotlin/eu/kanade/tachiyomi/source/model/UpdateStrategy.kt",
+    "sha256": "e17eaa32da5caff4e9ba289c582c57606a52a0e396afbf8a86fa06fe530a2885"
+  },
+  {
+    "name": "Filter.kt",
+    "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/server/src/main/kotlin/eu/kanade/tachiyomi/source/model/Filter.kt",
+    "sha256": "8a590b35313a11fadcb478de92f05a34973950fb01a9409ad0aa6c63fe75384c"
+  },
+  {
+    "name": "FilterList.kt",
+    "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/server/src/main/kotlin/eu/kanade/tachiyomi/source/model/FilterList.kt",
+    "sha256": "cf7cdd3e668b58ba787279db09e252e792abf7603aeab86d3220af355436ca7d"
+  },
+  {
+    "name": "Page.kt",
+    "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/server/src/main/kotlin/eu/kanade/tachiyomi/source/model/Page.kt",
+    "sha256": "d46440f16b89314b3a1c7e7c17df35c4e7bd03ab43371d392def547df0a33a29"
+  },
+  {
+    "name": "MangasPage.kt",
+    "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/server/src/main/kotlin/eu/kanade/tachiyomi/source/model/MangasPage.kt",
+    "sha256": "38fbb59863b13fd14184286466fbe854b7831318a8b84cc91419191d34b86ff3"
+  }
+]

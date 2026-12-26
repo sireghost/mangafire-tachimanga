@@ -1,0 +1,13 @@
+# Changelog
+
+## 1.6.3
+
+- Use MangaFire's full-size poster URL for catalog and title covers.
+- Add a versioned cache-busting query so Tachimanga does not reuse an older 100×150 thumbnail after an upgrade.
+- Handle lazy-loaded poster attributes and ignore placeholder images.
+- Keep the expanded content-rating, genre and catalog filters from 1.6.2.
+
+## 1.6.2
+
+- Added content-rating, genre, type, status, year, chapter-count and sort filters.
+- Changed catalog covers from MangaFire's 100×150 thumbnail URL to the original poster URL.

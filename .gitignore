@@ -1,0 +1,9 @@
+/build/
+/.tools/
+/.signing/
+*.p12
+*.jks
+*.keystore
+*.log
+node_modules/
+__pycache__/

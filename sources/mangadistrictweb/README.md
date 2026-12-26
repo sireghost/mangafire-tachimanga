@@ -1,6 +1,6 @@
 # MangaDistrict Web
 
-This release adds edition-aware merged titles with reliable scanlator filters, a targeted mature-title search retry, reduces direct HTML allocations, skips metadata thumbnails and prefers mature cover variants.
+This release adds edition-aware merged titles with reliable scanlator filters, including a fallback label for an untagged base edition, a targeted mature-title search retry, reduces direct HTML allocations, skips metadata thumbnails and prefers mature cover variants.
 
 [Open MangaDistrict](https://mangadistrict.com/) · [Tachimanga repository](https://github.com/sireghost/mangafire-tachimanga/raw/master/index.pb)
 

@@ -32,6 +32,8 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
         .replace("The River", "River Sisters (Official)")
     val variantSeries = series.replace("/series/river/", "/series/river-alt/")
         .replace("The River", "River Sisters (Official Uncensored)")
+    val plainVariantSeries = variantSeries.replace("/series/river-alt/", "/series/river-uncensored/")
+        .replace("River Sisters (Official Uncensored)", "River Sisters")
     val variantCatalog = catalog
         .replace("/series/other/", "/series/river-official/")
         .replace(">Other<", ">River Sisters (Official)<")
@@ -45,6 +47,7 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
         val body = when {
             incoming.url.encodedPath.startsWith("/series/river-official") -> officialSeries
             incoming.url.encodedPath.startsWith("/series/river-alt") -> variantSeries
+            incoming.url.encodedPath.startsWith("/series/river-uncensored") -> plainVariantSeries
             incoming.url.queryParameter("adult") == "1" && incoming.url.queryParameter("s") == "The River" -> catalog
             else -> html
         }
@@ -150,6 +153,15 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
     check(mergedUpdate.chapters.any { it.scanlator == "Official · Example Scans" })
     check(mergedUpdate.chapters.any { it.scanlator == "Official · Uncensored · Example Scans" })
     check(source.getMangaUrl(merged.mangas.single()) == "$home/series/river-official/")
+    html = variantCatalog.replace("/series/river-alt/", "/series/river-uncensored/")
+        .replace(">The River's Sister<", ">River Sisters<")
+    val fallbackMerged = source.getSearchManga(1, "River Sister", FilterList())
+    check(fallbackMerged.mangas.size == 1 && fallbackMerged.mangas.single().url ==
+        "merged:/series/river-official/|/series/river-uncensored/")
+    html = series
+    val fallbackUpdate = source.getMangaUpdate(fallbackMerged.mangas.single(), emptyList(), false, true)
+    check(fallbackUpdate.chapters.any { it.scanlator == "Official" })
+    check(fallbackUpdate.chapters.any { it.scanlator == "Uncensored" })
     prefs.change("merge_titles", false)
     html = "<main>Unexpected layout</main>"
     rejects("catalog") { source.getLatestUpdates(1) }

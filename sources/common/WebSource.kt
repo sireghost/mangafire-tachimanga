@@ -267,10 +267,20 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
         }
         if (!fetchChapters) return SMangaUpdate(details, chapters)
         val now = System.currentTimeMillis()
-        val current = payloads.flatMap { payload ->
+        val pathsAndLabels = payloads.map { payload ->
             val info = payload.getJSONObject("info")
             val path = titlePath(info.getString("url")) ?: throw IOException("Invalid $name title address.")
-            val edition = mergedEditionLabel(info.getString("title")) ?: pathEditionLabel(path)
+            path to (mergedEditionLabel(info.getString("title")) ?: pathEditionLabel(path))
+        }
+        val fallbackEdition = when {
+            pathsAndLabels.any { it.second?.startsWith("Unofficial") == true || it.second?.contains("Uncensored") == true } -> "Official"
+            pathsAndLabels.any { it.second?.startsWith("Fan edition") == true } -> "Original"
+            else -> null
+        }
+        val current = payloads.flatMapIndexed { index, payload ->
+            val info = payload.getJSONObject("info")
+            val path = titlePath(info.getString("url")) ?: throw IOException("Invalid $name title address.")
+            val edition = pathsAndLabels[index].second ?: fallbackEdition
             val dates = ChapterDates(now)
             val rows = ArrayList<SChapter>(chapterCount(payload))
             forEachChapter(payload) { urlValue, nameValue, dateValue, groupValue, officialValue ->

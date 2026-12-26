@@ -145,7 +145,7 @@ function makeMangaFireReader(options) {
             return done({ info, chapters: [] });
         }
         if (!button || !chooseLanguage(button, options.language, false)) return wait('language');
-        if (Date.now() - changedAt < 450) return wait('language');
+        if (Date.now() - changedAt < 300) return wait('language');
         const rows = all('.chapter a.chapter__num[href*="/chapter/"]', section);
         if (!rows.length) {
             if (!chapters.size && /no chapters|no releases|nothing here|no results/i.test(status)) {
@@ -163,7 +163,7 @@ function makeMangaFireReader(options) {
             stableSince = Date.now();
             return wait('chapters ' + expected);
         }
-        if (Date.now() - stableSince < 140) return wait('chapters ' + expected);
+        if (Date.now() - stableSince < 80) return wait('chapters ' + expected);
         for (const link of rows) {
             const url = link.pathname;
             if (!/^\/title\/[^/]+\/chapter\/[^/]+\/?$/.test(url)) continue;
@@ -178,9 +178,16 @@ function makeMangaFireReader(options) {
         if (!chapters.size) return error('No valid chapter links were found.');
         // For library updates reuse a previously fetched tail only after 20 exact URL matches.
         const seen = Array.from(chapters.keys());
-        const start = old.indexOf(seen[seen.length - 20]);
-        const resume = start >= 0 && seen.length >= 20 &&
-            seen.slice(-20).every((url, i) => old[start + i] === url) ? start + 20 : 0;
+        let resume = 0;
+        if (seen.length >= 20 && old.length >= 20) {
+            // A few new releases can appear above the old list. Find the first
+            // contiguous 20-link match instead of waiting for every page.
+            for (let offset = 0; offset <= seen.length - 20 && !resume; offset++) {
+                const start = old.indexOf(seen[offset]);
+                if (start >= 0 && seen.slice(offset, offset + 20)
+                    .every((url, i) => old[start + i] === url)) resume = start + 20;
+            }
+        }
         if (!nav.next || resume) {
             pending = done({ info, chapters: Array.from(chapters.values()), resume: nav.next ? resume : 0 });
             if (!originalLanguage) return pending;

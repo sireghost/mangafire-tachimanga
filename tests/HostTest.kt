@@ -125,9 +125,9 @@ fun main(args: Array<String>) = runBlocking {
     val url = playback.requests.last().first.toHttpUrl()
     check(url.queryParameter("keyword") == "T + A & 日本語?")
     check(url.queryParameter("genres_in") == "1" && url.queryParameter("sort") == "relevance:desc")
-    check(url.queryParameter("content_rating") == "safe,suggestive")
+    check(url.queryParameter("content_rating") == "safe,suggestive,erotica,pornographic")
     val richFilters = source.getFilterList()
-    richFilters.filterIsInstance<ContentRating>().single().state = 4
+    richFilters.filterIsInstance<ContentRating>().single().state = 5
     richFilters.filterIsInstance<Genre>().single().state = 2
     richFilters.filterIsInstance<MangaType>().single().state = 2
     richFilters.filterIsInstance<ReleaseStatus>().single().state = 1
@@ -155,8 +155,8 @@ fun main(args: Array<String>) = runBlocking {
 
     val full = source.getMangaUpdate(manga, emptyList(), fetchDetails = true, fetchChapters = true)
     val first = full.chapters.first()
-    check(full.chapters.size == 41 && first.scanlator == "Official" && first.chapter_number == 39.5f)
-    check(full.chapters[1].scanlator == null && full.chapters[1].chapter_number == first.chapter_number)
+    check(full.chapters.size == 41 && first.scanlator == "official" && first.chapter_number == 39.5f)
+    check(full.chapters[1].scanlator == "unofficial" && full.chapters[1].chapter_number == first.chapter_number)
     check(full.chapters.last().chapter_number == 1f && first.name == "Vol 1 – Ch. 39.5 – Opening")
     check(source.getChapterUrl(first) == "$SITE$path/chapter/abc0")
     playback.resume = 20

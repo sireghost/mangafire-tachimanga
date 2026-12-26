@@ -87,7 +87,7 @@ internal fun parseChapter(row: JSONObject, parent: String) = SChapter.create().a
     chapter_number = numberPattern.find(number)?.value?.toFloatOrNull() ?: -1f
     name = listOf(volume, number, subtitle).filter { it.isNotBlank() }.distinct()
         .joinToString(" – ").ifEmpty { "Chapter" }
-    scanlator = if (row.optBoolean("official")) "Official" else null
+    scanlator = if (row.optBoolean("official")) "official" else "unofficial"
     date_upload = parseDate(row.optString("date"))
 }
 

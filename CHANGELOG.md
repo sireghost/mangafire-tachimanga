@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.6.8
+
+- Speed up routine chapter refreshes by stopping after the first contiguous 20-chapter match.
+- Shorten WebView stabilization waits while preserving page replacement checks.
+
+## 1.6.7
+
+- Make All ratings the default search rating so adult titles appear during Tachimanga library migration.
+- Keep Safe, Suggestive, Erotica and Pornographic choices available as explicit filters.
+
+## 1.6.6
+
+- Expose `official` and `unofficial` scanlators for every chapter so Tachimanga's scanlator filter can separate them.
+
 ## 1.6.5
 
 - Add a cover-variant to each manga URL so Tachimanga creates a fresh cover cache record instead of reusing an older low-resolution entry.

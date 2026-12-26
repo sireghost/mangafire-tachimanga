@@ -35,13 +35,13 @@ class MangaFireFactory : SourceFactory {
 }
 
 private val contentRatings = linkedMapOf(
+    "All ratings" to "safe,suggestive,erotica,pornographic",
     "Safe + Suggestive" to "safe,suggestive",
     "Safe only" to "safe",
     "Suggestive only" to "suggestive",
     "Erotica (18+)" to "erotica",
     "Pornographic (18+)" to "pornographic",
     "Erotica + Pornographic (18+)" to "erotica,pornographic",
-    "All ratings" to "safe,suggestive,erotica,pornographic",
 )
 
 private val genres = linkedMapOf(

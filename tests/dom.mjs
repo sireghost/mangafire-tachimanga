@@ -125,7 +125,7 @@ test('incremental refresh checks 20 contiguous links before reusing a tail', () 
     assert.deepEqual(same.visited, [1]);
     existing[12] = series + '/chapter/changed';
     const changed = library(60, existing);
-    assert.equal(changed.run().resume, 40);
+    assert.equal(changed.run().resume, 33);
     assert.deepEqual(changed.visited, [1, 2]);
 });
 

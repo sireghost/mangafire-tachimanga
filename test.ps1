@@ -13,9 +13,13 @@ try {
     $version = $manifest.manifest.GetAttribute('versionName', 'http://schemas.android.com/apk/res/android')
     $jar = Join-Path $PSScriptRoot "dist\tachiyomi-all.mangafireweb-v$version.jar"
     $metadata = Join-Path $PSScriptRoot "build\test-metadata\$version"
-    if (-not (Test-Path -LiteralPath $jar) -or -not (Test-Path -LiteralPath "$Cache\kotlinc") -or
-        -not (Test-Path -LiteralPath "$metadata\META-INF\main.kotlin_module")) {
+    if (-not (Test-Path -LiteralPath $jar)) {
         & "$PSScriptRoot\build.ps1" -Cache $Cache
+    } elseif (-not (Test-Path -LiteralPath "$Cache\kotlinc") -or
+              -not (Test-Path -LiteralPath "$metadata\META-INF\main.kotlin_module")) {
+        # A fresh checkout contains signed packages. Never replace them with
+        # a local build just to obtain compiler metadata for the tests.
+        & "$PSScriptRoot\build.ps1" -Cache $Cache -MetadataOnly
     }
     $java = Join-Path $Cache 'jdk\bin\java.exe'
     $kotlin = Join-Path $Cache 'kotlinc'

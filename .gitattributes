@@ -1,0 +1,6 @@
+# These files are embedded byte for byte in the signed packages.
+/web/MangaFire.js text eol=lf
+/AndroidManifest.xml text eol=lf
+*.pb binary
+*.jar binary
+*.apk binary

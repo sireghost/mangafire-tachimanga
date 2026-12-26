@@ -75,3 +75,16 @@ The build downloads the pinned JDK, Kotlin compiler, Android tools and compile-o
 The tests compare the compiled JavaScript against [the parser](web/MangaFire.js), inspect the package, run offline DOM fixtures, and load the JAR against [Tachimanga’s published host classes](https://github.com/tachimanga/Tachidesk-Server/tree/2e52214106ffab02d13ff61a620def78414a8a45). Network transport and native WebView callbacks are simulated for the desktop tests. Host code and test dependencies are excluded from both packages.
 
 To prepare a repository update after both packages pass, run `python tools/update_repo.py` with Python 3.10+ and `protobuf>=7.35.1`. The script checks the build outputs and uses the pinned [Keiyoushi schema](https://github.com/keiyoushi/extensions-source/blob/1284757b37c4acacd448faddceb532742bc5dcb9/.github/scripts/index.proto). Publish and verify the signed release assets under the matching `v<version>` tag before updating the `master`, `repo` and `legacy` branches together.
+
+Use the previous release tag to check that the new build is an upgrade. For example, these checks compare 1.6.11 with 1.6.10.
+
+```powershell
+# Before uploading anything
+python tools/verify_repo.py --previous v1.6.10
+# After publishing the APK, JAR and SHA256SUMS.txt on the release
+python tools/verify_repo.py --previous v1.6.10 --assets
+# After publishing the indexes on all three branches
+python tools/verify_repo.py --previous v1.6.10 --online
+```
+
+The verifier checks both signing certificates, the package and source IDs, version numbers, archive contents, checksums and feed formats. The online checks download the assets and compare them with the local files. They use the build tools from `build.ps1`. Pass `--cache` if you set a custom build cache.

@@ -108,7 +108,7 @@ private fun Element?.picture(): String {
     return ""
 }
 
-private val COVER_FIELDS = arrayOf("data-src", "data-lazy-src", "data-original", "data-original-src", "data-default-src", "src")
+private val COVER_FIELDS = arrayOf("data-src", "data-lazy-src", "data-original", "data-original-src", "data-mature-static", "data-default-src", "src")
 private val NON_LETTER = Regex("[^a-z]")
 private val TITLE_LINK = QueryParser.parse(".post-title a[href]")
 private val PHOTO = QueryParser.parse(".item-thumb img, .tab-thumb img")

@@ -33,7 +33,7 @@ function createWebReader(options) {
             }
         }
         const list = candidates.sort((a, b) => b[0] - a[0]).map(c => c[1]);
-        list.push(...['data-src', 'data-lazy-src', 'data-original', 'data-original-src', 'data-default-src', 'src'].map(k => attr(node, k)), node.currentSrc);
+        list.push(...['data-src', 'data-lazy-src', 'data-original', 'data-original-src', 'data-mature-static', 'data-default-src', 'src'].map(k => attr(node, k)), node.currentSrc);
         return list.map(absolute).find(url => url && !/\/(?:blank|loading|transparent|placeholder)\.(?:png|gif|webp|svg)/i.test(url)) || '';
     };
     const site = makeSiteReader(options, {one, all, text, txt, attr, unique, wait, done, error, absolute, path, image});

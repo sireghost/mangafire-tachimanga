@@ -31,7 +31,7 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
     val officialSeries = series.replace("/series/river/", "/series/river-official/")
         .replace("The River", "River Sisters (Official)")
     val variantSeries = series.replace("/series/river/", "/series/river-alt/")
-        .replace("The River", "The River's Sister")
+        .replace("The River", "River Sisters (Official Uncensored)")
     val variantCatalog = catalog
         .replace("/series/other/", "/series/river-official/")
         .replace(">Other<", ">River Sisters (Official)<")
@@ -58,6 +58,15 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
     check(latest.hasNextPage && latest.mangas.size == 2)
     check(requests.single().toString() == "$home/series/?m_orderby=modified")
     check(latest.mangas.last().thumbnail_url == "https://cdn.mangadistrict.com/thumbnail/river.webp")
+    html = catalog.replace(
+        "data-default-src=\"https://cdn.mangadistrict.com/thumbnail/river.webp\"",
+        "data-mature-static=\"https://cdn.mangadistrict.com/thumbnail/river-full.webp\" " +
+            "data-default-src=\"https://cdn.mangadistrict.com/thumbnail/river.webp\"",
+    )
+    val matureCover = source.getPopularManga(1)
+    check(matureCover.mangas.single { it.url == path }.thumbnail_url ==
+        "https://cdn.mangadistrict.com/thumbnail/river-full.webp")
+    html = catalog
     source.getPopularManga(2)
     check(requests.last().toString() == "$home/series/page/2/?m_orderby=views")
     val found = source.getSearchManga(1, "[18+]  The\u200bRiver  (Official)", FilterList())
@@ -136,8 +145,10 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
     html = series
     val mergedUpdate = source.getMangaUpdate(merged.mangas.single(), emptyList(), true, true)
     check(mergedUpdate.chapters.size == 8)
-    check(mergedUpdate.chapters.count { it.scanlator == "Official edition" } == 3)
-    check(mergedUpdate.chapters.any { it.scanlator == "Example Scans" })
+    check(mergedUpdate.chapters.count { it.scanlator == "Official" } == 3)
+    check(mergedUpdate.chapters.count { it.scanlator == "Official · Uncensored" } == 3)
+    check(mergedUpdate.chapters.any { it.scanlator == "Official · Example Scans" })
+    check(mergedUpdate.chapters.any { it.scanlator == "Official · Uncensored · Example Scans" })
     check(source.getMangaUrl(merged.mangas.single()) == "$home/series/river-official/")
     prefs.change("merge_titles", false)
     html = "<main>Unexpected layout</main>"

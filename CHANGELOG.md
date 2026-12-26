@@ -1,12 +1,15 @@
 # Changelog
 
-## Comix Web 1.6.3, MangaDistrict Web 1.6.4 and ToonGod Web 1.6.3
+## Comix Web 1.6.4, MangaDistrict Web 1.6.6 and ToonGod Web 1.6.4
 
 - Reduce direct HTML parsing work by reusing selectors and avoiding a duplicate JSON object for every MangaDistrict chapter.
 - Fetch merged MangaDistrict title variants concurrently while preserving chapter order and scanlator labels.
 - Cache stable Madara title metadata during WebView chapter-list polling and start the first browser check sooner.
 - Retry a first-page All ratings miss once with the site's explicit 18+ parameter to improve bulk migration matches.
 - Skip thumbnail downloads for catalog and chapter-list WebViews while keeping reader image loading enabled.
+- Prefer mature static cover variants when a site exposes them, avoiding a smaller default thumbnail.
+- Label merged MangaDistrict chapters by their source edition, including combined labels such as Official · Uncensored, so Tachimanga's scanlator filter can select each edition.
+- Recognize combined parenthetical edition tags when normalizing migration searches and merged-title matches.
 - Keep all source IDs and existing library URLs unchanged.
 
 ## MangaDistrict Web 1.6.2

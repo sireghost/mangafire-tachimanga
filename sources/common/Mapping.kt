@@ -119,6 +119,19 @@ internal fun mapChapter(row: JSONObject, parent: String, dates: ChapterDates) = 
     row.optBoolean("official"),
 )
 
+/** Keep the edition selectable while retaining a site's chapter group. */
+internal fun editionScanlator(scanlator: String?, edition: String?): String? {
+    val group = scanlator?.trim().orEmpty()
+    val label = edition?.trim().orEmpty()
+    if (label.isBlank()) return group.ifBlank { null }
+    if (group.isBlank()) return label
+    val base = label.substringBefore(" · ")
+    if (group.equals(label, true)) return group
+    if (group.equals(base, true)) return label
+    if (group.startsWith("$base · ", true)) return label + group.substring(base.length)
+    return "$label · $group"
+}
+
 internal fun mergeReleases(releases: List<SChapter>, preferOfficial: Boolean): List<SChapter> {
     val groups = linkedMapOf<String, SChapter>()
     fun official(row: SChapter) = row.scanlator == "Official" || row.scanlator.orEmpty().startsWith("Official · ")

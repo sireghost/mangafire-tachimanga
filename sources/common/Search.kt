@@ -85,16 +85,24 @@ internal class Options(id: Long) {
     }
 }
 
-private val editionTag = Regex(
-    """(?i)[\[(]\s*(18\s*\+|19\s*\+|r-?1[89]\+?|adult|mature|nsfw|uncensored|""" +
-        """(?:lezhin\s+|uncensored\s+)?official(?:\s+(?:translation|uncensored|edition))?|""" +
-        """(?:uncensored\s+)?fan edition|unofficial|manhwa|webtoon)\s*[\])]""",
+private val bracketTag = Regex("""(?i)(?:\[([^\[\]]{1,96})\]|\(([^()]{1,96})\))""")
+private val editionMarker = Regex(
+    """(?i)(?:18\s*\+|19\s*\+|r-?1[89]\+?|\b(?:adult|mature|nsfw|uncensored|""" +
+        """unofficial|official|fan(?:\s+edition)?|manhwa|webtoon)\b)""",
 )
+private val unofficialMarker = Regex("""(?i)\bunofficial\b""")
+private val officialMarker = Regex("""(?i)\bofficial\b""")
+private val fanMarker = Regex("""(?i)\bfan(?:\s+edition)?\b""")
+private val uncensoredMarker = Regex("""(?i)\buncensored\b""")
 private val whitespace = Regex("""[\s\p{Z}\u200B]+""")
 private val punctuation = Regex("""[^\p{L}\p{M}\p{N}]+""")
 internal fun normalizedTitle(value: String): String {
     val term = value.replace(whitespace, " ").trim()
-    return term.replace(editionTag, " ").replace(whitespace, " ").trim().ifEmpty { term }
+    val withoutEdition = term.replace(bracketTag) { match ->
+        val content = match.groupValues[1].ifBlank { match.groupValues[2] }
+        if (editionMarker.containsMatchIn(content)) " " else match.value
+    }
+    return withoutEdition.replace(whitespace, " ").trim().ifEmpty { term }
 }
 internal fun matchKey(value: String) = Normalizer.normalize(normalizedTitle(value), Normalizer.Form.NFKC)
     .lowercase(Locale.ROOT).replace(punctuation, "")
@@ -122,13 +130,12 @@ internal fun alternateApostrophes(term: String): String? {
 // Only an explicit edition label inside brackets is authoritative. Words in
 // the actual title and the absence of a group say nothing about translation.
 internal fun editionLabels(title: String): Set<String> {
-    val marked = editionTag.findAll(title).map { it.groupValues[1].lowercase(Locale.ROOT) }
     val labels = linkedSetOf<String>()
-    for (tag in marked) {
-        if ("official" in tag && tag != "unofficial") labels.add("official")
-        if ("fan edition" in tag) labels.add("fan")
-        if (tag == "unofficial") labels.add("unofficial")
-        if ("uncensored" in tag) labels.add("uncensored")
+    for (tag in bracketTag.findAll(title).map { it.groupValues[1].ifBlank { it.groupValues[2] }.lowercase(Locale.ROOT) }) {
+        if (unofficialMarker.containsMatchIn(tag)) labels.add("unofficial")
+        else if (officialMarker.containsMatchIn(tag)) labels.add("official")
+        if (fanMarker.containsMatchIn(tag)) labels.add("fan")
+        if (uncensoredMarker.containsMatchIn(tag)) labels.add("uncensored")
     }
     return labels
 }
@@ -138,6 +145,21 @@ internal fun editionLabel(title: String): String? {
         "official" -> "Official edition"
         "fan" -> "Fan edition"
         "unofficial" -> "Unofficial edition"
+        else -> null
+    }
+}
+
+/** A compact label used when several edition pages are merged into one title. */
+internal fun mergedEditionLabel(title: String): String? {
+    val labels = editionLabels(title)
+    return when {
+        "official" in labels && "uncensored" in labels -> "Official · Uncensored"
+        "unofficial" in labels && "uncensored" in labels -> "Unofficial · Uncensored"
+        "fan" in labels && "uncensored" in labels -> "Fan edition · Uncensored"
+        "official" in labels -> "Official"
+        "unofficial" in labels -> "Unofficial"
+        "fan" in labels -> "Fan edition"
+        "uncensored" in labels -> "Uncensored"
         else -> null
     }
 }

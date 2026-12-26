@@ -40,6 +40,12 @@ The `dist` folder contains the signed APK and JAR for each built version. A GitH
 
 This repository includes `index.pb` in Tachimanga's extension repository format. After publishing, add the raw GitHub URL ending in `/index.pb` to Tachimanga's extension repositories. Future APK versions can then be discovered from the repository instead of being copied through USB.
 
+Published repository  
+<https://github.com/sireghost/mangafire-tachimanga>
+
+Tachimanga repository URL  
+<https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/master/index.pb>
+
 ## Build and test on Windows
 
 Run these commands from the project directory in PowerShell 7.4 or newer. Tests also use Node.js 22 or newer.

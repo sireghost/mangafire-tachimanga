@@ -1,2 +1,2 @@
-524bbf6471e7cc93fb20759f9a89a990d58cd946f1d419bb04baa5ef2b0a13ab  tachiyomi-en.comixweb-v1.6.2.jar
-1910cd1d343ebe7e0b4e5ac2be5d2100ebf7ab8ed43405c4eb84f02d6f9a47c4  tachiyomi-en.comixweb-v1.6.2.apk
+c8c3c4edd7f8485a2d516f4b5285fd9f60e1dd13d1d514d687b9a7e71d791fdc  tachiyomi-en.comixweb-v1.6.3.jar
+73fe8c991acca62683219c463e8946caa3f2814e2d8e348282205382942572c2  tachiyomi-en.comixweb-v1.6.3.apk

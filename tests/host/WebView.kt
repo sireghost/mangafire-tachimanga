@@ -9,6 +9,7 @@ open class WebViewClient
 class WebSettings {
     var javaScriptEnabled = false
     var domStorageEnabled = false
+    var loadsImagesAutomatically = true
     var allowFileAccess = true
     var allowContentAccess = true
 }
@@ -27,6 +28,7 @@ class WebView(val context: Context) {
         check(this::webViewClient.isInitialized)
         pageUrl = url
         visited.add(url)
+        imageLoading.add(settings.loadsImagesAutomatically)
     }
 
     fun evaluateJavascript(code: String, callback: ValueCallback<String?>) {
@@ -47,6 +49,7 @@ class WebView(val context: Context) {
 
     companion object {
         val visited = mutableListOf<String>()
+        val imageLoading = mutableListOf<Boolean>()
         val scripts = mutableListOf<String>()
         val replies = LinkedList<String?>()
         private var nextId = 0

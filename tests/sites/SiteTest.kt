@@ -75,6 +75,7 @@ internal fun reply(data: JSONObject, quoted: Boolean = false) {
 
 private suspend fun simulatedBrowser(source: HttpSource, slug: String) = coroutineScope {
     val count = WebView.destroyed
+    val imageCount = WebView.imageLoading.size
     check(WebView.replies.isEmpty())
     val path = if (source.name == "Comix Web") "/title/x1-river/1234-chapter-1"
         else if (source.name == "ToonGod Web") "/webtoon/river/chapter-1/" else "/series/river/chapter-1/"
@@ -84,6 +85,8 @@ private suspend fun simulatedBrowser(source: HttpSource, slug: String) = corouti
     val chapter = eu.kanade.tachiyomi.source.model.SChapter.create().apply { url = path }
     val reader = launch(start = CoroutineStart.UNDISPATCHED) { source.getPageList(chapter) }
     check(WebView.visited.size == count + 3 && WebView.visited.last().substringBefore('?').endsWith(path))
+    check(WebView.imageLoading.drop(imageCount).contains(false))
+    check(WebView.imageLoading.drop(imageCount).contains(true))
     listOf(queued, reader, second, first).forEach { it.cancelAndJoin() }
     check(WebView.destroyed == count + 3)
     WebView.replies.add("null")

@@ -86,9 +86,21 @@ internal suspend fun toonGod(source: HttpSource, prefs: Map<String, Preference>,
         reload.getLatestUpdates(1)
         check(browser.current.queryParameter("adult") == "0" && browser.current.queryParameter("m_orderby") == "latest")
         prefs.change("rating", "all")
-        browser.html = "<html><body><main><div class='no-results not-found'>No matches found. Try a different search...</div></main></body></html>"
+        val noMatches = "<html><body><main><div class='no-results not-found'>No matches found. Try a different search...</div></main></body></html>"
+        browser.html = noMatches
         val empty = source.getSearchManga(1, "Missing", FilterList())
         check(empty.mangas.isEmpty() && !empty.hasNextPage)
+        val beforeFallback = WebView.visited.size
+        val originalRoute = browser.route
+        browser.route = { url, tick ->
+            if (tick != 0) null
+            else if (url.queryParameter("adult") == "1" && url.queryParameter("s") == "Missing") standard
+            else noMatches
+        }
+        val adultFallback = source.getSearchManga(1, "Missing", FilterList())
+        check(adultFallback.mangas.isNotEmpty() && browser.current.queryParameter("adult") == "1")
+        check(WebView.visited.size == beforeFallback + 2)
+        browser.route = originalRoute
         println("Passed ToonGod navigation, multi-genre filters, alias search, persistent ratings and cover sizes.")
 
         browser.raw = false

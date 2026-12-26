@@ -1,6 +1,6 @@
 # Comix Web
 
-This release also reduces repeated WebView metadata work and starts rendered-page checks sooner.
+This release adds a targeted mature-title search retry and avoids downloading metadata thumbnails in WebView.
 
 [Official Comix domain list](https://comix.name/) · [Tachimanga repository](https://github.com/sireghost/mangafire-tachimanga/raw/master/index.pb)
 

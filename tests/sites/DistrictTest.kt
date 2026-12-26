@@ -45,6 +45,7 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
         val body = when {
             incoming.url.encodedPath.startsWith("/series/river-official") -> officialSeries
             incoming.url.encodedPath.startsWith("/series/river-alt") -> variantSeries
+            incoming.url.queryParameter("adult") == "1" && incoming.url.queryParameter("s") == "The River" -> catalog
             else -> html
         }
         Response.Builder().request(final).protocol(Protocol.HTTP_1_1).code(status).message("Test")
@@ -118,11 +119,20 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
     html = "<main>No matches found. Try a different search.</main>"
     val empty = source.getSearchManga(1, "Unknown", FilterList())
     check(empty.mangas.isEmpty() && !empty.hasNextPage)
+    val fallbackStart = requests.size
+    val adultFallback = source.getSearchManga(1, "The River", FilterList())
+    check(adultFallback.mangas.first().title == "The River")
+    check(requests.drop(fallbackStart).map { it.queryParameter("adult") } == listOf(null, "1"))
+    html = catalog
     prefs.change("merge_titles", true)
     html = variantCatalog
     val merged = source.getSearchManga(1, "River Sister", FilterList())
     check(merged.mangas.size == 1 && merged.mangas.single().title == "River Sisters")
     check(merged.mangas.single().url == "merged:/series/river-official/|/series/river-alt/")
+    html = variantCatalog.replace("River Sisters (Official)", "Landlord Sisters (Official)")
+        .replace("The River's Sister", "The Landlord's Sister")
+    val landlord = source.getSearchManga(1, "Landlord Sister", FilterList())
+    check(landlord.mangas.size == 1 && landlord.mangas.single().url.startsWith("merged:"))
     html = series
     val mergedUpdate = source.getMangaUpdate(merged.mangas.single(), emptyList(), true, true)
     check(mergedUpdate.chapters.size == 8)

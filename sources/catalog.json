@@ -1,7 +1,7 @@
 {
   "comixweb": {
     "name": "Comix Web",
-    "version": "1.6.2",
+    "version": "1.6.3",
     "id": "6380425845638143908",
     "home": "https://comix.li",
     "mirrors": ["https://comix.st", "https://comix.ws"],
@@ -11,7 +11,7 @@
   },
   "mangadistrictweb": {
     "name": "MangaDistrict Web",
-    "version": "1.6.3",
+    "version": "1.6.4",
     "id": "2836068537645918093",
     "home": "https://mangadistrict.com",
     "mirrors": [],
@@ -21,7 +21,7 @@
   },
   "toongodweb": {
     "name": "ToonGod Web",
-    "version": "1.6.2",
+    "version": "1.6.3",
     "id": "5061493412705171890",
     "home": "https://www.toongod.org",
     "mirrors": [],

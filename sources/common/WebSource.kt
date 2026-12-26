@@ -113,7 +113,17 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
         // Never send a URL for a different source (or its query string) to search.
         if (raw.startsWith("https://", true) || raw.startsWith("http://", true)) return MangasPage(emptyList(), false)
         val term = if (saved.rank) normalizedTitle(raw) else raw
-        val results = browse(page, term, filters)
+        var results = browse(page, term, filters)
+        // Some Madara sites hide mature titles unless adult=1 is explicit,
+        // even when the source default is All ratings. Keep normal searches
+        // to one request and retry only a genuine first-page miss.
+        val requestedRating = filters.filterIsInstance<Choice>()
+            .firstOrNull { it.name == "Content rating" }?.value() ?: saved.rating
+        if (!IS_COMIX && page == 1 && term.isNotBlank() && requestedRating == "all" &&
+            results.mangas.isEmpty() && saved.rank &&
+            filters.none { it.name == "Sort by" && it.state != 0 }) {
+            results = browse(page, term, filters, ratingOverride = "1")
+        }
         if (!saved.rank || page > 1 || term.isBlank() ||
             filters.any { it.name == "Sort by" && it.state != 0 }) return results
         val key = matchKey(term)
@@ -134,9 +144,9 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
     }
 
     private suspend fun browse(page: Int, term: String, filters: FilterList, order: String = "",
-                               linked: String? = null): MangasPage {
+                               linked: String? = null, ratingOverride: String? = null): MangasPage {
         val origin = baseUrl
-        val rating = saved.rating
+        val rating = ratingOverride ?: saved.rating
         val url = linked ?: catalogUrl(origin, page, term, filters, rating, order)
         val options = request("catalog").put("page", page)
         val alias = if (SERIES == "webtoon" && page == 1 && term.isNotBlank() && saved.rank &&

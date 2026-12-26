@@ -1,6 +1,6 @@
 # MangaDistrict Web
 
-This release reduces direct HTML allocations, parallelizes merged-edition fetches and starts rendered-page checks sooner.
+This release adds a targeted mature-title search retry, reduces direct HTML allocations and skips metadata thumbnails in WebView.
 
 [Open MangaDistrict](https://mangadistrict.com/) · [Tachimanga repository](https://github.com/sireghost/mangafire-tachimanga/raw/master/index.pb)
 

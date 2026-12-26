@@ -1,6 +1,6 @@
 # ToonGod Web
 
-This release also reduces repeated WebView metadata work and starts rendered-page checks sooner.
+This release adds a targeted mature-title search retry and avoids downloading metadata thumbnails in WebView.
 
 [Open ToonGod](https://www.toongod.org/home/) · [Tachimanga repository](https://github.com/sireghost/mangafire-tachimanga/raw/master/index.pb)
 

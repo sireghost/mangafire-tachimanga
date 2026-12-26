@@ -79,7 +79,7 @@ internal fun mapTitle(item: JSONObject, full: Boolean) = SManga.create().apply {
         artist = item.optString("artist").trim().ifBlank { null }
         description = item.optString("description").trim().ifBlank { null }
         genre = item.optString("genres").trim().ifBlank { null }
-        status = when (item.optString("status").lowercase(Locale.ROOT).replace(Regex("""[-_ ]"""), "")) {
+        status = when (item.optString("status").lowercase(Locale.ROOT).replace(statusPunctuation, "")) {
             "ongoing", "releasing", "publishing" -> SManga.ONGOING
             "complete", "completed", "finished", "end", "ended" -> SManga.COMPLETED
             "hiatus", "onhiatus", "onhold", "paused" -> SManga.ON_HIATUS
@@ -92,6 +92,7 @@ internal fun mapTitle(item: JSONObject, full: Boolean) = SManga.create().apply {
 
 private val chapterNumber = Regex("""(?i)(?:^|\bch(?:apter)?\.?\s*#?\s*)(\d+(?:\.\d+)?)""")
 private val special = Regex("""(?i)\b(?:bonus|extra|special|side story|epilogue|prologue|part\s*\d+|one[- ]?shot)\b""")
+private val statusPunctuation = Regex("""[-_ ]""")
 internal fun mapChapter(urlValue: String, nameValue: String, dateValue: String, groupValue: String,
                         parent: String, dates: ChapterDates, officialValue: Boolean = false) = SChapter.create().apply {
     url = chapterPath(urlValue, parent) ?: throw IOException("Chapter did not belong to this title.")

@@ -10,6 +10,10 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -75,6 +79,83 @@ private suspend fun rejects(block: suspend () -> Any?) {
     }
 }
 
+private suspend fun checkQueues() = coroutineScope {
+    val before = WebView.visited.size
+    val opened = WebView.destroyed
+    fun start(action: String, url: String, list: Boolean = false) = launch(start = CoroutineStart.UNDISPATCHED) {
+        SiteBrowser.read(SITE + url, JSONObject().put("action", action).put("chapters", list))
+    }
+    val first = start("series", path, true)
+    val second = start("series", "/title/xyz-second", true)
+    val search = start("catalog", "/browse?keyword=example")
+    val reader = start("reader", "$path/chapter/abc0")
+    check(WebView.visited.drop(before) == listOf("$SITE$path", "$SITE/browse?keyword=example", "$SITE$path/chapter/abc0"))
+    second.cancelAndJoin()
+    listOf(first, search, reader).forEach { it.cancelAndJoin() }
+    check(WebView.destroyed == opened + 3)
+    val one = start("catalog", "/browse?keyword=first")
+    val two = start("catalog", "/browse?keyword=second")
+    val three = start("catalog", "/browse?keyword=third")
+    check(WebView.visited.size == before + 5)
+    three.cancelAndJoin()
+    one.cancelAndJoin()
+    two.cancelAndJoin()
+    check(WebView.destroyed == opened + 5)
+}
+
+private suspend fun checkMigrationSearch() {
+    val requests = mutableListOf<String>()
+    val all = "safe,suggestive,erotica,pornographic"
+    val adults = "erotica,pornographic"
+    var general = listOf("Different title", "Autumn River Pact")
+    var targeted = listOf("Another story", "Autumn River Pact")
+    var fail = false
+    val source = MangaFire(Edition.EN, Browser { url, options ->
+        check(options.getString("action") == "catalog")
+        requests.add(url)
+        if (fail) throw IOException("Site is unavailable")
+        val query = url.toHttpUrl()
+        check(query.queryParameter("languages") == "en")
+        val titles = if (query.queryParameter("content_rating") == adults) targeted else general
+        val items = JSONArray()
+        for (title in titles) items.put(JSONObject().put("title", title).put("url", "/title/" + title.replace(" ", "")))
+        JSONObject().put("items", items).put("next", titles.isNotEmpty())
+    })
+    fun ratings() = requests.map { it.toHttpUrl().queryParameter("content_rating") }
+    val plain = source.getSearchManga(1, "autumn river pact", source.getFilterList())
+    check(plain.mangas.first().title == "Autumn River Pact" && plain.hasNextPage)
+    check(ratings() == listOf(all))
+    requests.clear()
+    general = listOf("Only a partial match")
+    val missing = source.getSearchManga(1, "[18+] Autumn  River Pact (Official)", FilterList())
+    check(ratings() == listOf(all, adults))
+    check(requests.all { it.toHttpUrl().queryParameter("keyword") == "Autumn River Pact" })
+    check(missing.mangas.map { it.title } == listOf("Autumn River Pact", "Only a partial match"))
+    requests.clear()
+    general = emptyList()
+    val empty = source.getSearchManga(1, "Autumn River Pact", FilterList())
+    check(ratings() == listOf(all, adults) && empty.mangas.single().title == "Autumn River Pact" && !empty.hasNextPage)
+    requests.clear()
+    targeted = listOf("Different story")
+    check(source.getSearchManga(1, "Missing title", FilterList()).mangas.isEmpty())
+    check(ratings() == listOf(all, adults))
+    requests.clear()
+    val safe = source.getFilterList()
+    safe.filterIsInstance<ContentRating>().single().state = 2
+    check(source.getSearchManga(1, "Autumn River Pact", safe).mangas.isEmpty())
+    source.getSearchManga(2, "Autumn River Pact", FilterList())
+    source.getSearchManga(1, "", FilterList())
+    check(ratings() == listOf("safe", all, all))
+    requests.clear()
+    fail = true
+    rejects { source.getSearchManga(1, "Autumn River Pact", FilterList()) }
+    check(requests.size == 1)
+    check(searchTitle("A Story (Part Two)") == "A Story (Part Two)")
+    check(searchTitle("A [Manhwa] Story") == "A [Manhwa] Story")
+    check(searchTitle("A Story (Uncensored) [R-18]") == "A Story")
+    check(searchTitle(" [18+] ") == "[18+]")
+}
+
 fun main(args: Array<String>) = runBlocking {
     TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
     Injekt.addSingleton(NetworkHelper())
@@ -89,28 +170,38 @@ fun main(args: Array<String>) = runBlocking {
     check(sources.map { it.id }.distinct().size == sources.size)
     check(sources.map { it.id } == factory.createSources().map { it.id })
     check(sources.all { it.name == "MangaFire Web" })
+    check(sources.all { it.getFilterList().last().name == "MangaFire Web $BUILD_VERSION" })
+    check(File(args.single()).name.endsWith("-v$BUILD_VERSION.jar"))
     println("Loaded the signed JAR against Tachimanga's HttpSource. Seven distinct, stable source IDs.")
 
     val english = sources.single { it.lang == "en" }
     val sample = JSONObject().put("url", path).put("title", "Example").put("cover", cover)
     val response = JSONObject().put("state", "done").put("items", JSONArray().put(sample)).put("next", false)
     WebView.replies.add("null")
+    WebView.replies.add("ready")
     WebView.replies.add("""{"state":"wait","progress":"catalog"}""")
     WebView.replies.add(JSONObject.quote(response.toString()))
     val returned = english.getPopularManga(1)
     check(returned.mangas.single().title == "Example" && !returned.hasNextPage)
     check(WebView.visited.single().contains("languages=en"))
-    check(WebView.scripts.size == 3 && WebView.scripts.first().contains("function makeMangaFireReader("))
-    check(WebView.scripts[0] == WebView.scripts[1] && WebView.scripts.last() == NEXT_STEP)
+    check(WebView.scripts.size == 4 && WebView.scripts[2].contains("function makeMangaFireReader("))
+    check(WebView.scripts.take(2) == listOf(READY, READY) && WebView.scripts.last() == NEXT_STEP)
     check(WebView.destroyed == 1)
+    WebView.replies.add(JSONObject.quote("ready"))
     WebView.replies.add("""{"state":"error","message":"Site error"}""")
     rejects { english.getLatestUpdates(1) }
     check(WebView.destroyed == 2)
     check(withTimeoutOrNull(450) { english.getLatestUpdates(1) } == null)
     check(WebView.destroyed == 3)
+    WebView.replies.add("ready")
     WebView.replies.add(response.toString())
     check(english.getLatestUpdates(1).mangas.single().title == "Example" && WebView.destroyed == 4)
     println("Passed simulated WebView creation, polling, error, cancellation, recovery and cleanup.")
+    check(pollDelay(1, 0) == 35L && pollDelay(45, 50) == 45L && pollDelay(45, 5100) == 400L)
+    checkQueues()
+    println("Passed simultaneous reading, chapter refresh, bounded search concurrency and queued cancellation.")
+    checkMigrationSearch()
+    println("Passed bulk-search defaults, ranking, edition tags, targeted fallback and safe-filter isolation.")
 
     val playback = Playback()
     val source: HttpSource = MangaFire(Edition.EN, playback)
@@ -164,6 +255,25 @@ fun main(args: Array<String>) = runBlocking {
     check(playback.requests.last().second.getJSONArray("previous").length() == 41)
     check(update.chapters.map { it.url } == full.chapters.map { it.url })
     check(update.manga === manga && update.chapters.last() === full.chapters.last())
+    val combined = source.getMangaUpdate(manga, full.chapters, fetchDetails = true, fetchChapters = true)
+    check(playback.requests.last().second.getInt("previousCount") == 41 && combined.chapters.size == 41)
+    check(combined.manga.initialized && combined.manga !== manga)
+    val checked = requireNotNull(full.chapters.checkedAt(Edition.EN, path, System.currentTimeMillis()))
+    check(combined.chapters.checkedAt(Edition.EN, path, checked + 1000) == checked)
+    check(full.chapters.checkedAt(Edition.EN, path, checked + 86_400_000L) == null)
+    check(full.chapters.checkedAt(Edition.FR, path, checked) == null)
+    check(full.chapters.checkedAt(Edition.EN, "/title/different", checked) == null)
+    check(full.chapters.drop(1).checkedAt(Edition.EN, path, checked) == null)
+    check(full.chapters.dropLast(1).checkedAt(Edition.EN, path, checked) == null)
+    val changed = full.chapters.toMutableList()
+    changed[5] = full.chapters[6]
+    check(changed.checkedAt(Edition.EN, path, checked) == null)
+    rejects { source.getMangaUpdate(manga, changed, true, true) }
+    check(!playback.requests.last().second.has("previous"))
+    playback.resume = 0
+    val expired = full.chapters.markComplete(Edition.EN, checked - 86_400_000L)
+    check(source.getMangaUpdate(manga, expired, false, true).chapters.size == 41)
+    check(!playback.requests.last().second.has("previous"))
     val infoOnly = source.getMangaUpdate(manga, full.chapters, fetchDetails = true, fetchChapters = false)
     check(infoOnly.chapters === full.chapters)
     val count = playback.requests.size

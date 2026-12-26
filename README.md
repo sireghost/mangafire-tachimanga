@@ -2,16 +2,22 @@
 
 MangaFire Web is an unofficial source for [MangaFire](https://mangafire.to/). It runs inside Tachimanga on your iPhone or iPad. No PC, extension repository or helper server is needed while you read.
 
-## Install
+## Install and update
 
-1. Copy [the signed APK](dist/tachiyomi-all.mangafireweb-v1.6.8.apk) to the **Files** app on your device. Keep the `.apk` extension. Current Tachimanga releases import the Android APK package.
-2. In an up-to-date Tachimanga, go to **Browse → Extensions → +**. Select the APK from Files. Review any prompt about trusting a locally signed extension.
-3. Go to **Browse → Sources** and open **MangaFire Web** under your preferred language. If it is hidden, enable that language in the source list.
+Add this [extension repository](https://tachimanga.app/help/guides/repositories.html) to Tachimanga once.
+
+<https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/master/index.pb>
+
+1. In **Browse → Extensions**, refresh the list. Enable **Multi** and allow mixed/18+ sources if needed.
+2. Select **MangaFire Web** from this repository. Tap **Install** or **Update**. A local APK import may appear as a separate entry. Choose the repository entry once to receive future updates there.
+3. Go to **Browse → Sources** and open **MangaFire Web** under your language. Check the bottom of **Filters** for the running build. A local import can leave the Extensions list showing the original version.
 4. Open **Popular** or **Latest**, search for a title, then open a chapter. You can also paste a MangaFire `https://mangafire.to/title/…` link into source search.
 
-If your Tachimanga build explicitly documents JAR imports, you can try [the JAR](dist/tachiyomi-all.mangafireweb-v1.6.8.jar). On current iOS releases, a JAR may produce `content is not allowed in prolog` during import because the app expects the APK package. Follow [Tachimanga’s official import instructions](https://tachimanga.app/help/guides/extensions.html) if the app layout changes.
+For manual installation, save [the signed APK](dist/tachiyomi-all.mangafireweb-v1.6.9.apk) in Files and use **Browse → Extensions → +**. The [repository JAR](dist/tachiyomi-all.mangafireweb-v1.6.9.jar) has a text XML manifest starting in 1.6.9. Older JARs could fail with “Content is not allowed in prolog.”
 
 This package has its own source IDs. Installing it leaves existing MangaFire library entries on their original source. To move those entries, use [Tachimanga’s source migration](https://tachimanga.app/help/guides/source-migration.html) after confirming you can open a chapter.
+
+For bulk migration, put **MangaFire Web** in the correct language first, choose **Use first source with alternative**, and wait for matching to finish. Review the matches and enable the backup before confirming. Tachimanga selects the matches and transfers progress. Downloaded chapters do not transfer.
 
 ## What it supports
 
@@ -23,7 +29,7 @@ This package has its own source IDs. Installing it leaves existing MangaFire lib
 
 ## If something does not load
 
-The extension uses MangaFire’s normal web interface inside Tachimanga's WebView. A long series can take longer on the first visit because the site returns only 20 releases at a time. When the app provides existing chapters during a routine update, the extension can reuse the matching older entries.
+The extension uses MangaFire’s normal web interface inside Tachimanga's WebView. A long series can take longer on the first visit because the site returns only 20 releases at a time. On later refreshes, the extension checks the latest releases and reuses a complete, matching history for up to 24 hours. An expired or incomplete history gets a full scan.
 
 - If MangaFire returns **403** or **429**, check the same page in the app’s WebView. Complete any normal verification there or try again later. An unavailable page on the website can also be unavailable in the extension.
 - If an old page link expires, reopen the chapter so MangaFire can supply fresh image links.
@@ -32,27 +38,11 @@ The extension uses MangaFire’s normal web interface inside Tachimanga's WebVie
 
 ## Verification
 
-The signed JAR was loaded against the public Tachimanga host interfaces and models in a desktop test harness. The parser embedded in the build was tested on live MangaFire pages, including English and Latin American Spanish chapter lists, a 20-page manga chapter and a 97-image vertical chapter. The other language sources were checked for registration. Actual iOS installation and reading still require a device test.
+The tests load the signed JAR against public Tachimanga interfaces, parse the raw JAR manifest and compare simulated chapter and reader loading against 1.6.8. The tests cover all seven source registrations, search options and ordered results. Actual iOS installation, timing and bulk matching depend on the app and device.
 
 ## GitHub distribution
 
-The `dist` folder contains the signed APK and JAR for each built version. A GitHub release can host the APK for convenient online download. Keep the `.signing` folder private because future updates must use the same signing identity. Tachimanga builds may still require importing each downloaded APK through its Extensions screen, depending on whether that build supports a custom extension repository.
-
-This repository includes Tachimanga's compressed `index.pb` and JSON `index.min.json` extension repository formats. Add either raw GitHub URL to Tachimanga's extension repositories. Future APK versions can then be discovered from the repository instead of being copied through USB.
-
-Published repository  
-<https://github.com/sireghost/mangafire-tachimanga>
-
-Tachimanga repository URL  
-<https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/master/index.pb>
-
-For Tachimanga builds that show an empty list for protobuf repositories, use the legacy JSON index below. It is the compatibility format used by several Tachimanga repositories.
-
-Recommended Tachimanga URL  
-<https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/legacy/index.min.json>
-
-JSON fallback URL  
-<https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/master/index.min.json>
+The [GitHub repository](https://github.com/sireghost/mangafire-tachimanga) also publishes a [legacy JSON index](https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/legacy/index.min.json) for older clients. Use one index at a time. The primary protobuf index includes direct links to the signed APK and JAR. Keep the signing identity and source IDs stable between updates.
 
 ## Build and test on Windows
 
@@ -66,3 +56,5 @@ Run these commands from the project directory in PowerShell 7.4 or newer. Tests 
 The build downloads the pinned JDK, Kotlin compiler, Android tools and compile-only dependencies into the temporary build cache and verifies their SHA-256 hashes. The JAR and APK go in `dist` with [SHA-256 checksums](dist/SHA256SUMS.txt). Use `.\build.ps1 -JarOnly` to skip the APK. The self-signed local key and its password stay in the ignored `.signing` folder. Keep them private and back them up if you plan to sign future updates.
 
 The tests compare the compiled JavaScript against [the parser](web/MangaFire.js), inspect the package, run offline DOM fixtures, and load the JAR against [Tachimanga’s published host classes](https://github.com/tachimanga/Tachidesk-Server/tree/2e52214106ffab02d13ff61a620def78414a8a45). Network transport and native WebView callbacks are simulated for the desktop tests. Host code and test dependencies are excluded from both packages.
+
+To prepare a repository update after both packages pass, run `python tools/update_repo.py` with Python 3.10+ and `protobuf>=7.35.1`. The script checks the build outputs and uses the pinned [Keiyoushi schema](https://github.com/keiyoushi/extensions-source/blob/1284757b37c4acacd448faddceb532742bc5dcb9/.github/scripts/index.proto). Publish the indexes and versioned artifacts together.

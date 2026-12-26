@@ -38,6 +38,8 @@ try {
     $common = @('-cp', "$kotlin\lib\*", 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler', '-kotlin-home', $kotlin, '-jvm-target', '1.8')
     Write-Host "Checking the JavaScript embedded in $jar"
     & $java '-Dfile.encoding=UTF-8' -cp "$jar;$kotlin\lib\kotlin-stdlib.jar;$Cache\json.jar" tests\ExportProbe.java
+    $baseline = Join-Path $PSScriptRoot 'dist\tachiyomi-all.mangafireweb-v1.6.8.jar'
+    & $java '-Dfile.encoding=UTF-8' -cp "$baseline;$kotlin\lib\kotlin-stdlib.jar;$Cache\json.jar" tests\ExportProbe.java baseline-1.6.8
     & $java '-Dfile.encoding=UTF-8' -cp "$Cache\apk-parser.jar" tests\CheckPackage.java $jar
     $dom = Get-Content -Raw 'tools\dom-test.json' | ConvertFrom-Json
     $archive = Join-Path $Cache $dom.name

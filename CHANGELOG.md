@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.9
+
+- Ship a UTF-8 XML manifest in the repository JAR to fix the prolog error. Keep the APK manifest in Android format. Mark the mixed catalog consistently in both packages.
+- Use MangaFire’s loading indicator to advance chapter pages sooner. Allow searches and reading during a refresh and adapt reader navigation to the number of images on screen.
+- Recheck the latest releases on every chapter request. Reuse an intact, recently checked history only after matching the last 20 freshly fetched links in order. Rescan the full history after 24 hours.
+- Improve default migration searches with exact matches first, common edition tags removed from search terms and a targeted rating search on a miss. Preserve explicitly selected filters.
+- Show the running version at the bottom of Filters to identify manually imported builds.
+
 ## 1.6.8
 
 - Speed up routine chapter refreshes by stopping after the first contiguous 20-chapter match.

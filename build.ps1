@@ -63,10 +63,13 @@ try {
         "$Cache\kotlinc\lib\kotlin-stdlib.jar"
     )
     $namespace = 'eu.kanade.tachiyomi.extension.all.mangafireweb'
+    [xml] $manifest = Get-Content -Raw -LiteralPath 'AndroidManifest.xml'
+    $version = $manifest.manifest.GetAttribute('versionName', 'http://schemas.android.com/apk/res/android')
     $parser = Get-Content -Raw -Encoding utf8 -LiteralPath 'web\MangaFire.js'
     $quoted = (ConvertTo-Json -Compress -InputObject $parser).Replace('$', '\$')
     Set-Content -LiteralPath "$work\Embedded.kt" -Encoding utf8 -Value @(
         "package $namespace"
+        "internal const val BUILD_VERSION = `"$version`""
         "internal const val MANGA_FIRE_SCRIPT = $quoted"
     )
     Write-Host 'Compiling Kotlin against the extension API'
@@ -76,10 +79,13 @@ try {
     Write-Host 'Packaging icons and extension manifest'
     & $java '-Djava.awt.headless=true' art\DrawIcon.java "$work\res"
     & "$tools\aapt2.exe" compile --dir "$work\res" -o "$work\res.zip"
-    & "$tools\aapt2.exe" link -I $android --manifest "$root\AndroidManifest.xml" -o "$work\resources.ap_" "$work\res.zip"
+    # Preserve the literal extensionLib value (1.6) for the host APK parser.
+    & "$tools\aapt2.exe" link -I $android --keep-raw-values --manifest "$root\AndroidManifest.xml" -o "$work\resources.ap_" "$work\res.zip"
     & "$jdk\jar.exe" --create --file "$work\code.jar" -C $classes .
     Copy-Item -LiteralPath "$work\resources.ap_" -Destination "$work\unsigned.jar"
-    & "$jdk\jar.exe" --update --file "$work\unsigned.jar" -C $classes .
+    # Repository JARs carry a text manifest for the XML reader. The APK
+    # separately retains the binary manifest from aapt2.
+    & "$jdk\jar.exe" --update --file "$work\unsigned.jar" -C $root AndroidManifest.xml -C $classes .
 
     # Keep one local signing identity for subsequent upgrades. Do not copy it to dist.
     $key = Join-Path $root '.signing\mangafire.p12'
@@ -91,8 +97,6 @@ try {
         }
         & "$jdk\keytool.exe" -genkeypair -alias mangafire -keyalg RSA -keysize 3072 -validity 10000 -storetype PKCS12 -keystore $key -storepass:file $password -dname 'CN=MangaFire Web local build'
     }
-    [xml] $manifest = Get-Content -Raw -LiteralPath 'AndroidManifest.xml'
-    $version = $manifest.manifest.GetAttribute('versionName', 'http://schemas.android.com/apk/res/android')
     $baseName = "tachiyomi-all.mangafireweb-v$version"
     $jar = "$work\$baseName.jar"
     & "$jdk\jarsigner.exe" -keystore $key -storepass:file $password -sigfile CERT -digestalg SHA-256 -sigalg SHA256withRSA -signedjar $jar "$work\unsigned.jar" mangafire

@@ -9,7 +9,7 @@ function makeMangaFireReader(options) {
     const attr = (el, name) => el && el.getAttribute(name) || '';
     const visibleText = el => (el && (el.innerText || el.textContent) || '').trim();
     const unique = list => Array.from(new Set(list.filter(Boolean)));
-    const wait = progress => ({ state: 'wait', progress });
+    const wait = (progress, retryMs = 100) => ({ state: 'wait', progress, retryMs });
     const done = data => ({ state: 'done', ...data });
     const error = message => ({ state: 'error', message });
     const flag = el => (attr(one('img.flag', el), 'src').split('/').pop() || '').split('.')[0];
@@ -50,7 +50,7 @@ function makeMangaFireReader(options) {
         const root = one('.results, [aria-label="Results"]');
         if (!root) return wait('catalog');
         const summary = txt('.results__count', root);
-        if (/loading/i.test(summary)) return wait('catalog');
+        if (/loading/i.test(summary) || attr(root, 'aria-busy') === 'true') return wait('catalog');
         const results = new Map();
         for (const card of all('a[href^="/title/"]', root)) {
             const url = card.pathname;
@@ -91,19 +91,20 @@ function makeMangaFireReader(options) {
 
     // Keep distinct releases of the same chapter, keyed by their actual links.
     const chapters = new Map();
-    let expected = 1, previousFirst = '', stableSignature = '', stableSince = 0;
+    let info = null, expected = 1, previousFirst = '', stableSignature = '', stableSince = 0;
     let changedAt = 0, originalLanguage = null, restoreStage = 0, pending = null;
+    let requestedAt = 0, sawBusy = false;
     const old = options.previous || [];
+    const recent = [];
 
     function chooseLanguage(button, target, restoring) {
         if (button.disabled) return false;
         const current = txt('.dropdown__value', button);
         if (current === target || (!restoring && flag(button) === options.flag)) return true;
-        if (Date.now() - changedAt < 400) return false;
         if (attr(button, 'aria-expanded') !== 'true') {
+            if (Date.now() - changedAt < 100) return false;
             button.click();
             changedAt = Date.now();
-            return false;
         }
         const choices = all('[role="option"]', button.parentElement);
         if (!choices.length) return false;
@@ -115,93 +116,113 @@ function makeMangaFireReader(options) {
             if (choice.isConnected) choice.click();
             changedAt = Date.now();
             stableSignature = '';
+            sawBusy = false;
         } else {
             button.click();
-            if (!restoring) pending = done({ info: details(), chapters: [] });
+            if (!restoring) pending = done({ info, chapters: [] });
             else originalLanguage = null;
         }
         return false;
     }
 
     function series() {
-        const info = details();
+        if (!info) info = details();
         if (!info) return wait('details');
         if (!options.chapters) return done({ info });
         const section = one('.chapters');
         if (!section) return wait('chapters');
         const button = one('.chapters__toolbar button[aria-label^="Language:"]', section);
-        if (pending) {
+        function finish(value) {
+            pending = value;
             // Language is a site preference. Put it back when this list is complete.
-            if (originalLanguage && button && restoreStage++ < 10 &&
-                !chooseLanguage(button, originalLanguage, true)) return wait('restoring language');
+            if (originalLanguage && button && restoreStage++ < 20 &&
+                !chooseLanguage(button, originalLanguage, true)) return wait('restoring language', 55);
             return pending;
         }
+        if (pending) return finish(pending);
         const status = txt('.section__status, .chapters__empty', section);
         if (/could not be loaded|failed to load|too many requests|try again|unavailable/i.test(status)) {
-            pending = error(status.slice(0, 170));
-            return wait('finishing chapters');
+            return finish(error(status.slice(0, 170)));
         }
-        if (/no chapters|no releases|nothing here|no results/i.test(status) && !chapters.size && !button) {
+        const progress = 'chapters ' + expected;
+        const busy = attr(one('.chapters__list', section), 'aria-busy');
+        if (busy === 'true') {
+            sawBusy = true;
+            return wait(progress, 65);
+        }
+        const empty = /no chapters|no releases|nothing here|no results/i.test(status);
+        if (empty && !chapters.size && !button) {
             return done({ info, chapters: [] });
         }
-        if (!button || !chooseLanguage(button, options.language, false)) return wait('language');
-        if (Date.now() - changedAt < 300) return wait('language');
+        if (!button || !chooseLanguage(button, options.language, false)) return wait('language', 55);
+        // Give the language change time to start even if WebKit missed its busy state.
+        if (!sawBusy && Date.now() - changedAt < 120) return wait('language', 60);
         const rows = all('.chapter a.chapter__num[href*="/chapter/"]', section);
         if (!rows.length) {
-            if (!chapters.size && /no chapters|no releases|nothing here|no results/i.test(status)) {
-                pending = done({ info, chapters: [] });
-            }
-            return wait('chapters ' + expected);
+            if (!chapters.size && empty) return finish(done({ info, chapters: [] }));
+            return wait(progress, 65);
         }
         const nav = pages(section);
-        if (nav.current !== expected || rows[0].pathname === previousFirst ||
-            rows.some(row => flag(row) && flag(row) !== options.flag)) return wait('chapters ' + expected);
-        // The site updates the page button before replacing the old chapter rows.
-        const signature = [expected, rows[0].pathname, rows[rows.length - 1].pathname, !!nav.next].join('|');
-        if (stableSignature !== signature) {
-            stableSignature = signature;
-            stableSince = Date.now();
-            return wait('chapters ' + expected);
+        if (nav.current !== expected || rows[0].pathname === previousFirst) return wait(progress, 65);
+        for (const row of rows) {
+            const language = flag(row);
+            if (language && language !== options.flag) return wait(progress, 65);
         }
-        if (Date.now() - stableSince < 80) return wait('chapters ' + expected);
+        // MangaFire leaves the old rows in place while aria-busy is true. Once
+        // false, a complete new page can be consumed on the very first poll.
+        // Retain a stability check for older layouts without that signal.
+        if (busy !== 'false' || (nav.next && rows.length !== 20)) {
+            const signature = [expected, !!nav.next, ...rows.map(row => row.pathname)].join('|');
+            if (stableSignature !== signature) {
+                stableSignature = signature;
+                stableSince = Date.now();
+                return wait(progress, 85);
+            }
+            if (Date.now() - stableSince < 80) return wait(progress, 85);
+        }
+        // One in-flight page at a time, including on very fast cached responses.
+        if (nav.next && Date.now() - requestedAt < 110) return wait(progress, 55);
+        const before = chapters.size;
         for (const link of rows) {
             const url = link.pathname;
-            if (!/^\/title\/[^/]+\/chapter\/[^/]+\/?$/.test(url)) continue;
+            if (!/^\/title\/[^/]+\/chapter\/[^/]+\/?$/.test(url)) {
+                return finish(error('Invalid chapter link on page ' + expected + '.'));
+            }
+            if (old.length >= 20 && !chapters.has(url)) {
+                recent.push(url);
+                if (recent.length > 20) recent.shift();
+            }
             const row = link.closest('.chapter');
             const number = txt('.chapter__label', link);
             chapters.set(url, {
                 url, number, name: txt('.chapter__name', link), volume: txt('.chapter__vol', link),
-                official: !!one('.chapter__official, [aria-label="Official"]', link),
+                official: !!one('.chapter__official, [aria-label="Official"]', row),
                 date: txt('.chapter__time', row)
             });
         }
-        if (!chapters.size) return error('No valid chapter links were found.');
-        // For library updates reuse a previously fetched tail only after 20 exact URL matches.
-        const seen = Array.from(chapters.keys());
+        if (chapters.size === before) return finish(error('Chapter pagination did not advance.'));
+        // Only a matching suffix can join the two lists. A match in the
+        // middle could discard changes further down the freshly read page.
         let resume = 0;
-        if (seen.length >= 20 && old.length >= 20) {
-            // A few new releases can appear above the old list. Find the first
-            // contiguous 20-link match instead of waiting for every page.
-            for (let offset = 0; offset <= seen.length - 20 && !resume; offset++) {
-                const start = old.indexOf(seen[offset]);
-                if (start >= 0 && seen.slice(offset, offset + 20)
-                    .every((url, i) => old[start + i] === url)) resume = start + 20;
-            }
+        if (nav.next && recent.length === 20) {
+            const start = old.indexOf(recent[0]);
+            if (start >= 0 && recent.every((url, i) => old[start + i] === url) &&
+                start + 20 < (options.previousCount || old.length)) resume = start + 20;
         }
         if (!nav.next || resume) {
-            pending = done({ info, chapters: Array.from(chapters.values()), resume: nav.next ? resume : 0 });
-            if (!originalLanguage) return pending;
-            return wait('finishing chapters');
+            return finish(done({ info, chapters: Array.from(chapters.values()), resume }));
         }
-        if (expected >= 500) return error('MangaFire returned too many chapter pages.');
+        if (expected >= 500) return finish(error('MangaFire returned too many chapter pages.'));
         previousFirst = rows[0].pathname;
         expected++;
+        requestedAt = Date.now();
         nav.next.click();
-        return wait('chapters ' + expected);
+        return wait('chapters ' + expected, 110);
     }
 
     const images = new Map();
-    let firstPage = 0, attempts = 0, lastCount = 0;
+    let firstPage = 0, attempts = 0, nextMissing = 1, lastJump = 0;
+    let lastMissing = 0, lastTarget = 0, lookAhead = 3;
     function reader() {
         const root = one('.reader');
         if (!root) return wait('reader');
@@ -218,27 +239,35 @@ function makeMangaFireReader(options) {
             const url = image.currentSrc || image.src;
             if (index >= 1 && index <= total && /^https:\/\//.test(url)) images.set(index, url);
         }
-        const ordered = [];
-        for (let i = 1; i <= total; i++) {
-            if (!images.has(i)) break;
-            ordered.push(images.get(i));
-        }
-        if (ordered.length === total) {
+        while (nextMissing <= total && images.has(nextMissing)) nextMissing++;
+        if (nextMissing > total) {
             if (attempts && controls[firstPage - 1]) controls[firstPage - 1].click();
-            return done({ pages: ordered });
+            return done({ pages: Array.from({ length: total }, (_, i) => images.get(i + 1)) });
         }
-        if (lastCount !== images.size) attempts = 0;
-        lastCount = images.size;
-        const missing = ordered.length + 1;
+        const missing = nextMissing;
+        if (missing !== lastMissing) {
+            attempts = 0;
+            lastMissing = missing;
+            // Some readers mount just one page at a time. Never jump past a
+            // gap unless the rendered window shows there are neighbors.
+            lookAhead = Math.min(lookAhead, Math.max(0, missing - (lastTarget || firstPage) - 1));
+        } else if (lastTarget > missing && images.has(lastTarget)) {
+            // The window only rendered ahead of the target. Go straight back
+            // to the missing image and keep smaller jumps for this chapter.
+            lookAhead = 0;
+            attempts = 0;
+        }
         // A paged reader keeps a small window of neighboring images mounted.
         // A long-strip reader can lazy-load them as they enter the viewport.
-        if (attempts++ % 3 === 0) {
-            const target = attempts === 1 ? Math.min(missing + 3, total) : missing;
+        if (!attempts || Date.now() - lastJump >= 220) {
+            const target = attempts++ === 0 ? Math.min(missing + lookAhead, total) : missing;
+            lastTarget = target;
+            lastJump = Date.now();
             const button = controls.find(el => Number(attr(el, 'data-label')) === target) || controls[target - 1];
             if (button) button.click();
             else if (holders[missing - 1]) holders[missing - 1].scrollIntoView({ block: 'center' });
         }
-        return wait('page ' + missing + ' of ' + total);
+        return wait('page ' + missing + ' of ' + total, 45);
     }
 
     return function read() {

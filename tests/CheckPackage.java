@@ -1,5 +1,6 @@
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.jar.JarFile;
 import javax.xml.parsers.DocumentBuilderFactory;
 import net.dongliu.apk.parser.ApkFile;
@@ -13,48 +14,70 @@ public final class CheckPackage {
 
     public static void main(String[] args) throws Exception {
         for (String file : args) {
-            try (ApkFile apk = new ApkFile(file); JarFile jar = new JarFile(file, true)) {
-                var meta = apk.getApkMeta();
-                require(meta.getPackageName().equals("eu.kanade.tachiyomi.extension.all.mangafireweb"), "Package");
-                require(meta.getLabel().equals("Tachiyomi: MangaFire Web"), "Display name");
-                String[] versionParts = meta.getVersionName().split("\\.");
-                int minor = Integer.parseInt(versionParts[versionParts.length - 1]);
-                require(meta.getVersionCode() == minor || meta.getVersionCode() == 106000 + minor,
-                    "API and version code");
-                require(meta.getUsesFeatures().stream().anyMatch(f -> f.getName().equals("tachiyomi.extension")), "Feature");
-                var manifest = apk.getManifestXml();
-                var factory = DocumentBuilderFactory.newInstance();
-                factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-                var xml = factory.newDocumentBuilder().parse(new ByteArrayInputStream(manifest.getBytes(StandardCharsets.UTF_8)));
-                var fields = xml.getElementsByTagName("meta-data");
-                String entry = "";
-                for (int i = 0; i < fields.getLength(); i++) {
-                    var tag = (Element) fields.item(i);
-                    if ("tachiyomi.extension.class".equals(tag.getAttribute("android:name"))) {
-                        entry = tag.getAttribute("android:value");
+            try (JarFile jar = new JarFile(file, true)) {
+                boolean isJar = file.endsWith(".jar");
+                byte[] manifest;
+                if (isJar) {
+                    // A JAR is parsed directly. Decoding it as an APK first would
+                    // hide the "Content is not allowed in prolog" regression.
+                    try (var in = jar.getInputStream(jar.getJarEntry("AndroidManifest.xml"))) {
+                        manifest = in.readAllBytes();
+                    }
+                } else {
+                    try (ApkFile apk = new ApkFile(file)) {
+                        manifest = apk.getManifestXml().getBytes(StandardCharsets.UTF_8);
+                        var icons = apk.getIconFiles();
+                        require(icons.size() == 5 && icons.stream().allMatch(icon -> icon.getData().length > 100), "APK icons");
+                        require(apk.getApkMeta().getLabel().equals("Tachiyomi: MangaFire Web"), "APK label");
                     }
                 }
-                require(entry.equals(".MangaFireFactory"), "Entry point");
+                var factory = DocumentBuilderFactory.newInstance();
+                factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+                var xml = factory.newDocumentBuilder().parse(new ByteArrayInputStream(manifest));
+                var root = xml.getDocumentElement();
+                String pkg = root.getAttribute("package");
+                require(pkg.equals("eu.kanade.tachiyomi.extension.all.mangafireweb"), "Package");
+                String version = root.getAttribute("android:versionName");
+                require(version.startsWith("1.6.") && Integer.parseInt(root.getAttribute("android:versionCode"))
+                    == 106000 + Integer.parseInt(version.substring(4)), "Version code");
+                var app = (Element) xml.getElementsByTagName("application").item(0);
+                String label = app.getAttribute("android:label");
+                require(label.equals("Tachiyomi: MangaFire Web"), "Display name");
+                var feature = (Element) xml.getElementsByTagName("uses-feature").item(0);
+                require(feature.getAttribute("android:name").equals("tachiyomi.extension"), "Feature");
+                var fields = xml.getElementsByTagName("meta-data");
+                var meta = new HashMap<String, String>();
+                for (int i = 0; i < fields.getLength(); i++) {
+                    var tag = (Element) fields.item(i);
+                    meta.put(tag.getAttribute("android:name"), tag.getAttribute("android:value"));
+                }
+                String entry = meta.get("tachiyomi.extension.class");
+                require(".MangaFireFactory".equals(entry), "Entry point");
+                require("1.6".equals(meta.get("tachiyomix.extensionLib")), "Extension API");
+                require("MangaFire Web".equals(meta.get("tachiyomix.name")), "Name");
+                require("1".equals(meta.get("tachiyomi.extension.nsfw")), "Legacy mixed content flag");
+                require("1".equals(meta.get("tachiyomix.contentWarning")), "Mixed content warning");
                 require(xml.getElementsByTagName("uses-permission").getLength() == 0, "Unexpected permission");
-                var iconFiles = apk.getIconFiles();
-                int icons = iconFiles.size();
-                require(icons == 5 && iconFiles.stream().allMatch(icon -> icon.getData().length > 100), "Icons");
-                if (file.endsWith(".jar")) {
-                    String className = (meta.getPackageName() + entry).replace('.', '/') + ".class";
+                long icons = jar.stream().filter(e -> e.getName().startsWith("res/mipmap-") &&
+                    e.getName().endsWith("/ic_launcher.png") && e.getSize() > 100).count();
+                require(icons == 5 && jar.getEntry("resources.arsc") != null, "Resources");
+                if (isJar) {
+                    require("@mipmap/ic_launcher".equals(app.getAttribute("android:icon")), "JAR icon");
+                    String className = (pkg + entry).replace('.', '/') + ".class";
                     require(jar.getEntry(className) != null, "Missing factory class");
                     require(jar.getEntry("classes.dex") == null, "Unexpected DEX in JVM archive");
                     for (var item : jar.stream().filter(e -> !e.isDirectory() && !e.getName().startsWith("META-INF/")).toList()) {
                         try (var in = jar.getInputStream(item)) { in.transferTo(java.io.OutputStream.nullOutputStream()); }
                         require(item.getCodeSigners() != null, "Unsigned entry " + item.getName());
                         if (item.getName().endsWith(".class")) {
-                            require(item.getName().startsWith(meta.getPackageName().replace('.', '/') + "/"), "Bundled host class");
+                            require(item.getName().startsWith(pkg.replace('.', '/') + "/"), "Bundled host class");
                         }
                     }
                 } else {
                     require(jar.getEntry("classes.dex") != null, "Missing DEX");
                 }
-                System.out.printf("%s %s has a valid extension manifest, entry point and %d icons.%n",
-                    meta.getLabel(), meta.getVersionName(), icons);
+                System.out.printf("%s %s has a valid %s manifest, entry point and %d icons.%n",
+                    label, version, isJar ? "text JAR" : "binary APK", icons);
             }
         }
     }

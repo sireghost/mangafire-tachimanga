@@ -17,6 +17,8 @@ import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.text.Normalizer
+import java.util.Locale
 
 internal const val SITE = "https://mangafire.to"
 
@@ -34,15 +36,34 @@ class MangaFireFactory : SourceFactory {
     override fun createSources(): List<Source> = Edition.values().map { MangaFire(it) }
 }
 
+private const val ALL_RATINGS = "safe,suggestive,erotica,pornographic"
+private const val ADULT_RATINGS = "erotica,pornographic"
 private val contentRatings = linkedMapOf(
-    "All ratings" to "safe,suggestive,erotica,pornographic",
+    "All ratings" to ALL_RATINGS,
     "Safe + Suggestive" to "safe,suggestive",
     "Safe only" to "safe",
     "Suggestive only" to "suggestive",
     "Erotica (18+)" to "erotica",
     "Pornographic (18+)" to "pornographic",
-    "Erotica + Pornographic (18+)" to "erotica,pornographic",
+    "Erotica + Pornographic (18+)" to ADULT_RATINGS,
 )
+
+// Other sources sometimes append release/rating labels to the library title.
+// Only remove known bracketed labels at the edges, never an arbitrary subtitle.
+private const val TAG = """(?:18\s*\+|19\s*\+|r[- ]?1[89]\+?|adult|mature|explicit|nsfw|uncensored|official(?: translation)?|unofficial|manhwa|webtoon)"""
+private const val LABEL = """(?:\[\s*$TAG\s*]|\(\s*$TAG\s*\))"""
+private val editionLabels = Regex("""^(?:$LABEL\s*)+|(?:\s*$LABEL)+$""", RegexOption.IGNORE_CASE)
+private val spaces = Regex("""[\s\p{Z}\u200B]+""")
+private val separators = Regex("""[^\p{L}\p{M}\p{N}]+""")
+
+internal fun searchTitle(query: String): String {
+    val title = query.replace(spaces, " ").trim()
+    return title.replace(editionLabels, "").trim().ifEmpty { title }
+}
+
+private fun matchKey(title: String): String =
+    Normalizer.normalize(searchTitle(title), Normalizer.Form.NFKC)
+        .lowercase(Locale.ROOT).replace(separators, "")
 
 private val genres = linkedMapOf(
     "Any genre" to "", "Action" to "1", "Adult" to "268929", "Adventure" to "78",
@@ -129,6 +150,8 @@ internal class MangaFire(
     override fun getFilterList() = FilterList(
         ContentRating(), Genre(), MangaType(), ReleaseStatus(),
         YearFrom(), YearTo(), MinChapters(), MaxChapters(), Order(),
+        // The app can retain the original installed version after local upgrades.
+        Filter.Header("$name $BUILD_VERSION"),
     )
 
     override suspend fun getPopularManga(page: Int) =
@@ -152,14 +175,40 @@ internal class MangaFire(
         val yearTo = filters.filterIsInstance<YearTo>().firstOrNull()?.state.orEmpty()
         val minChapters = filters.filterIsInstance<MinChapters>().firstOrNull()?.state.orEmpty()
         val maxChapters = filters.filterIsInstance<MaxChapters>().firstOrNull()?.state.orEmpty()
-        return catalog(browseUrl(
-            edition, page, query, sorts.values.elementAtOrNull(order).orEmpty(),
+        val term = searchTitle(query)
+        val rating = contentRatings.values.elementAtOrNull(contentRating) ?: ALL_RATINGS
+        fun url(ratings: String) = browseUrl(
+            edition, page, term, sorts.values.elementAtOrNull(order).orEmpty(),
             genres.values.elementAtOrNull(genre).orEmpty(),
-            contentRatings.values.elementAtOrNull(contentRating).orEmpty(),
+            ratings,
             types.values.elementAtOrNull(type).orEmpty(),
             statuses.values.elementAtOrNull(status).orEmpty(),
             yearFrom, yearTo, minChapters, maxChapters,
-        ))
+        )
+        val results = catalog(url(rating))
+        // Bulk migration calls ordinary first-page search with default filters.
+        // Keep custom filters, explicit ordering and pagination exactly as requested.
+        if (page != 1 || term.isBlank() || rating != ALL_RATINGS || order != 0 ||
+            genre != 0 || type != 0 || status != 0 || yearFrom.isNotBlank() || yearTo.isNotBlank() ||
+            minChapters.isNotBlank() || maxChapters.isNotBlank()) return results
+        val key = matchKey(term)
+        if (key.isEmpty()) return results
+        fun matches(item: SManga) = matchKey(item.title) == key
+        val exact = results.mangas.filter(::matches)
+        if (exact.isNotEmpty()) {
+            return MangasPage(exact + results.mangas.filterNot(::matches), results.hasNextPage)
+        }
+        // A broad search can return thousands of loosely related titles. Try
+        // just one narrower search on a miss. Never promote a fuzzy result or
+        // retry refusals, timeouts, or verification pages as another request.
+        val extra = try {
+            catalog(url(ADULT_RATINGS)).mangas.filter(::matches)
+        } catch (e: IOException) {
+            if (results.mangas.isEmpty()) throw e
+            return results
+        }
+        if (extra.isEmpty()) return results
+        return MangasPage((extra + results.mangas).distinctBy { it.url }, results.hasNextPage)
     }
 
     private fun options(action: String): JSONObject = JSONObject()
@@ -178,17 +227,22 @@ internal class MangaFire(
         if (!fetchDetails && !fetchChapters) return SMangaUpdate(manga, chapters)
         val path = seriesPath(manga.url) ?: throw IOException("Invalid MangaFire series link.")
         val request = options("series").put("chapters", fetchChapters)
-        // A full refresh rechecks all pages. Routine chapter updates can reuse a known tail.
-        val canResume = !fetchDetails && fetchChapters && chapters.size >= 20 &&
-            chapters.all { validChapter(it.url, path) }
-        if (canResume) request.put("previous", JSONArray(chapters.take(80).map { it.url }))
+        // A metadata refresh often accompanies a chapter refresh. Both can
+        // recheck the newest releases and reuse a verified, complete history.
+        val now = System.currentTimeMillis()
+        val checked = if (fetchChapters) chapters.checkedAt(edition, path, now) else null
+        if (checked != null) {
+            request.put("previous", JSONArray(chapters.take(80).map { it.url }))
+            request.put("previousCount", chapters.size)
+        }
         val result = browser.read("$baseUrl$path", request)
         val info = if (fetchDetails) parseManga(result.getJSONObject("info"), true) else manga
         if (!fetchChapters) return SMangaUpdate(info, chapters)
         val rows = result.getJSONArray("chapters")
-        val fresh = (0 until rows.length()).map { parseChapter(rows.getJSONObject(it), path) }
+        val dates = mutableMapOf<String, Long>()
+        val fresh = (0 until rows.length()).map { parseChapter(rows.getJSONObject(it), path, dates) }
         val resume = result.optInt("resume", 0)
-        val all = if (canResume && resume in 20..chapters.size && fresh.size >= 20 &&
+        val all = if (checked != null && resume in 20 until chapters.size && resume <= 80 && fresh.size >= 20 &&
             fresh.takeLast(20).map { it.url } == chapters.subList(resume - 20, resume).map { it.url }
         ) {
             fresh + chapters.drop(resume)
@@ -196,7 +250,8 @@ internal class MangaFire(
             if (resume != 0) throw IOException("Chapter order changed during refresh. Please retry.")
             fresh
         }
-        return SMangaUpdate(info, all.distinctBy { it.url })
+        val complete = all.distinctBy { it.url }.markComplete(edition, if (resume == 0) now else checkNotNull(checked))
+        return SMangaUpdate(info, complete)
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {

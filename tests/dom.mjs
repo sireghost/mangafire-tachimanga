@@ -8,23 +8,24 @@ import { createContext, Script } from 'node:vm';
 
 const { parseHTML } = await import(pathToFileURL(process.argv[2]).href);
 const source = JSON.parse(readFileSync('build/webview-test.json', 'utf8'));
-const next = new Script(source.next);
+const baseline = JSON.parse(readFileSync('build/v168-scripts.json', 'utf8'));
 const base = 'https://mangafire.to';
 const series = '/title/abc-example';
 const poster = 'https://mfcdn.nl/images/poster/example.webp?mf_cover=1.6.5';
 const posterThumb = 'https://s.mfcdn.nl/images/poster/example@100.webp';
 
-function fixture(html, options = {}) {
+function fixture(html, options = {}, bridge = source) {
     const { document, Event } = parseHTML('<html><head><title>Example</title></head><body>' + html + '</body></html>');
     let time = Date.UTC(2026, 11, 25);
     const location = new URL(series, base);
     const window = {};
     const env = createContext({ document, window, location, MouseEvent: Event, Date: { now: () => time } });
-    const config = { ...JSON.parse(source.options), ...options };
-    const start = new Script(source.start.replace(source.options, () => JSON.stringify(config)));
+    const config = { ...JSON.parse(bridge.options), ...options };
+    const start = new Script(bridge.start.replace(bridge.options, () => JSON.stringify(config)));
+    const next = new Script(bridge.next);
     let installed = false;
-    const step = () => {
-        time += 250;
+    const step = (ms = 250) => {
+        time += ms;
         // LinkeDOM does not implement HTMLAnchorElement.pathname.
         for (const a of document.querySelectorAll('a[href]')) a.pathname = new URL(a.href, base).pathname;
         const value = (installed ? next : start).runInContext(env);
@@ -72,6 +73,18 @@ test('no search results is a successful empty page, not an error or a loading sc
     assert.deepEqual(run(), { state: 'done', items: [], next: false });
 });
 
+test('a changing catalog never returns stale results or a temporary empty state', () => {
+    const f = fixture('<section class="results" aria-busy="true"><span class="results__count">0 titles</span>' +
+        '</section>', { action: 'catalog' });
+    assert.equal(f.step().state, 'wait');
+    const root = f.document.querySelector('.results');
+    root.setAttribute('aria-busy', 'false');
+    root.innerHTML = '<span class="results__count"><span><strong>2,123</strong> titles</span></span>' +
+        '<a href="' + series + '" class="manga-row"><span class="manga-row__title">Example</span></a>' +
+        '<nav class="pagination"><button aria-current="page">1</button><button>2</button></nav>';
+    assert.deepEqual(f.step().items, [{ url: series, title: 'Example', cover: '' }]);
+});
+
 test('series metadata is independent of chapter loading', () => {
     const { info } = fixture(header, { chapters: false }).run();
     assert.equal(info.author, 'An Author');
@@ -81,17 +94,19 @@ test('series metadata is independent of chapter loading', () => {
     assert.equal(info.genres, 'Action');
 });
 
-function library(count, previous = []) {
+function library(count, previous = [], { busy, urlFor = i => series + '/chapter/x' + i, bridge } = {}) {
     const f = fixture(header + '<section class="chapters"><div class="chapters__toolbar">' +
         '<button aria-label="Language: English"><span class="dropdown__value">English</span></button></div>' +
-        '<div id="rows"></div><nav class="pagination"></nav></section>', { previous });
+        '<div id="rows" class="chapters__list"></div><nav class="pagination"></nav></section>', { previous }, bridge);
     const doc = f.document;
+    const list = doc.querySelector('#rows');
+    if (busy !== undefined) list.setAttribute('aria-busy', String(busy));
     const visited = [];
     function setPage(number) {
         visited.push(number);
         let rows = '';
         for (let i = (number - 1) * 20; i < Math.min(number * 20, count); i++) {
-            rows += '<div class="chapter"><a class="chapter__num" href="' + series + '/chapter/x' + i + '">' +
+            rows += '<div class="chapter"><a class="chapter__num" href="' + urlFor(i) + '">' +
                 '<img class="flag" src="https://flagcdn.com/w40/gb.png"><span class="chapter__label">Ch. ' +
                 (count - i) + '</span></a><span class="chapter__time">Yesterday</span></div>';
         }
@@ -107,7 +122,7 @@ function library(count, previous = []) {
         }
     }
     setPage(1);
-    return { ...f, visited };
+    return { ...f, visited, list, setPage };
 }
 
 test('2,455 chapter releases across 123 pages arrive once and in source order', () => {
@@ -125,8 +140,49 @@ test('incremental refresh checks 20 contiguous links before reusing a tail', () 
     assert.deepEqual(same.visited, [1]);
     existing[12] = series + '/chapter/changed';
     const changed = library(60, existing);
-    assert.equal(changed.run().resume, 33);
+    const result = changed.run();
+    assert.equal(result.resume, 40);
+    assert.deepEqual(result.chapters.slice(-20).map(ch => ch.url), existing.slice(20, 40));
     assert.deepEqual(changed.visited, [1, 2]);
+});
+
+test('new, removed and replaced releases join the old tail at the end of the last fetched page', () => {
+    const old = Array.from({ length: 60 }, (_, i) => series + '/chapter/x' + i);
+    for (const urls of [
+        [series + '/chapter/new', ...old],
+        old.slice(2),
+        old.map((url, i) => i === 19 || i === 39 ? series + '/chapter/z' + i : url),
+        old.map(url => url.replace('abc-example', 'abc-new-slug')),
+    ]) {
+        const f = library(urls.length, old, { busy: false, urlFor: i => urls[i] });
+        const { chapters, resume } = f.run();
+        const all = chapters.map(ch => ch.url).concat(resume ? old.slice(resume) : []);
+        assert.deepEqual(all, urls);
+    }
+});
+
+test('a ready page advances on its first check, but busy, stale and wrong-language rows wait', () => {
+    const f = library(35, [], { busy: false });
+    const first = f.list.innerHTML;
+    assert.equal(f.step().progress, 'chapters 2');
+    assert.deepEqual(f.visited, [1, 2]);
+    const second = f.list.innerHTML;
+    f.list.setAttribute('aria-busy', 'true');
+    assert.equal(f.step().state, 'wait');
+    f.list.innerHTML = first;
+    f.list.setAttribute('aria-busy', 'false');
+    assert.equal(f.step().state, 'wait');
+    f.list.innerHTML = second.replace('gb.png', 'fr.png');
+    assert.equal(f.step().state, 'wait');
+    f.list.innerHTML = second;
+    assert.equal(f.step().chapters.length, 35);
+});
+
+test('a stale library of only 20 releases cannot hide a new last page', () => {
+    const old = Array.from({ length: 20 }, (_, i) => series + '/chapter/x' + i);
+    const f = library(21, old, { busy: false });
+    assert.equal(f.run().chapters.length, 21);
+    assert.deepEqual(f.visited, [1, 2]);
 });
 
 test('language filter selects the requested edition and restores the original preference', () => {
@@ -154,30 +210,83 @@ test('language filter selects the requested edition and restores the original pr
     assert.deepEqual(changes, ['English', 'All languages']);
 });
 
+const img = i => 'https://o48.mfcdn1.xyz/mf/page-' + i + '.webp';
+function lazyReader(length, radius = 4, bridge = source) {
+    const f = fixture('<main class="reader"><div id="images"></div><div id="progress"></div></main>', { action: 'reader' }, bridge);
+    function show(page) {
+        let html = '';
+        for (let i = Math.min(length, page + radius); i >= Math.max(1, page - radius); i--) {
+            html += '<img class="reader-page__image" alt="Page ' + i + '" src="' + img(i) + '">';
+        }
+        f.document.querySelector('#images').innerHTML = html;
+    }
+    for (let i = 1; i <= length; i++) {
+        const button = f.document.createElement('button');
+        button.className = 'reader-progress__segment';
+        button.setAttribute('aria-label', 'Page ' + i + ' of ' + length);
+        button.setAttribute('data-label', i);
+        button.addEventListener('click', () => show(i));
+        f.document.querySelector('#progress').appendChild(button);
+    }
+    show(1);
+    return f;
+}
+
 for (const length of [1, 20, 97, 150]) {
     test('lazy reader returns every one of ' + length + ' pages in numeric order', () => {
-        const f = fixture('<main class="reader"><div id="images"></div><div id="progress"></div></main>', { action: 'reader' });
-        const img = i => 'https://o48.mfcdn1.xyz/mf/page-' + i + '.webp';
-        function show(page) {
-            let html = '';
-            for (let i = Math.min(length, page + 4); i >= Math.max(1, page - 4); i--) {
-                html += '<img class="reader-page__image" alt="Page ' + i + '" src="' + img(i) + '">';
-            }
-            f.document.querySelector('#images').innerHTML = html;
-        }
-        for (let i = 1; i <= length; i++) {
-            const button = f.document.createElement('button');
-            button.className = 'reader-progress__segment';
-            button.setAttribute('aria-label', 'Page ' + i + ' of ' + length);
-            button.setAttribute('data-label', i);
-            button.addEventListener('click', () => show(i));
-            f.document.querySelector('#progress').appendChild(button);
-        }
-        show(1);
-        const result = f.run(45);
+        const result = lazyReader(length).run(45);
         assert.deepEqual(result.pages, Array.from({ length }, (_, i) => img(i + 1)));
     });
 }
+
+test('a reader mounting one image at a time does not jump past missing pages', () => {
+    const f = lazyReader(24, 0);
+    const pages = f.run(24).pages;
+    assert.deepEqual(pages, Array.from({ length: 24 }, (_, i) => img(i + 1)));
+});
+
+// Virtual clock, not a network or iPhone benchmark. The first page is ready
+// at time zero. Each following chapter list page takes 150 ms to render.
+// Adjacent reader images mount immediately. Model the old host's fixed delay
+// and the new host's requested retry interval, with the same DOM in both.
+function measure(bridge, count) {
+    const f = count ? library(count, [], { busy: false, bridge }) : lazyReader(97, 4, bridge);
+    let ms = 0, delay = bridge.initialDelay, pending = null;
+    for (let tries = 0; tries < 600; tries++) {
+        ms += delay;
+        if (pending && ms >= pending.readyAt) {
+            f.list.innerHTML = pending.rows;
+            f.list.setAttribute('aria-busy', 'false');
+            pending = null;
+        }
+        const oldPage = f.visited?.length;
+        const oldRows = f.list?.innerHTML;
+        const result = f.step(delay);
+        if (result.state === 'done') {
+            if (count) assert.deepEqual(result.chapters.map(row => row.url),
+                Array.from({ length: count }, (_, i) => series + '/chapter/x' + i));
+            else assert.deepEqual(result.pages, Array.from({ length: 97 }, (_, i) => img(i + 1)));
+            return ms;
+        }
+        assert.equal(result.state, 'wait');
+        if (f.visited?.length !== oldPage) {
+            pending = { readyAt: ms + 150, rows: f.list.innerHTML };
+            f.list.innerHTML = oldRows;
+            f.list.setAttribute('aria-busy', 'true');
+        }
+        delay = bridge === baseline ? (/^(chapters|page) /.test(result.progress) ? 205 : 320) : result.retryMs;
+    }
+    assert.fail('Simulated load stalled');
+}
+
+test('virtual waiting time improves on 1.6.8 with identical ordered results', t => {
+    for (const count of [93, 353, 2455, 0]) {
+        const oldMs = measure(baseline, count);
+        const newMs = measure(source, count);
+        t.diagnostic((count ? count + ' releases' : '97 images') + ': ' + oldMs + ' ms → ' + newMs + ' ms simulated');
+        assert.ok(newMs < oldMs * 0.6);
+    }
+});
 
 test('never returns a partial set when the site omits an image', () => {
     const f = fixture('<main class="reader"><img class="reader-page__image" alt="Page 1" src="https://s.mfcdn.nl/1">' +

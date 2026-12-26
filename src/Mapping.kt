@@ -78,7 +78,7 @@ internal fun parseManga(row: JSONObject, full: Boolean) = SManga.create().apply 
 }
 
 private val numberPattern = Regex("""\d+(?:\.\d+)?""")
-internal fun parseChapter(row: JSONObject, parent: String) = SChapter.create().apply {
+internal fun parseChapter(row: JSONObject, parent: String, dates: MutableMap<String, Long>) = SChapter.create().apply {
     url = row.getString("url")
     if (!validChapter(url, parent)) throw IOException("MangaFire returned a chapter from a different series.")
     val number = row.optString("number").trim()
@@ -88,7 +88,8 @@ internal fun parseChapter(row: JSONObject, parent: String) = SChapter.create().a
     name = listOf(volume, number, subtitle).filter { it.isNotBlank() }.distinct()
         .joinToString(" – ").ifEmpty { "Chapter" }
     scanlator = if (row.optBoolean("official")) "official" else "unofficial"
-    date_upload = parseDate(row.optString("date"))
+    val date = row.optString("date")
+    date_upload = dates.getOrPut(date) { parseDate(date) }
 }
 
 private val elapsed = Regex("""(?i)^(\d+)\s*(sec(?:ond)?|min(?:ute)?|h(?:ou)?r|hour|day|week|month|year)s?\s+ago$""")

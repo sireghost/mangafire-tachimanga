@@ -27,12 +27,26 @@ internal fun interface Browser {
  * rendered metadata and image links only. It never needs a login or API key.
  */
 internal object SiteBrowser : Browser {
-    private val slots = Semaphore(1)
+    // Only chapter lists change MangaFire's shared language preference. Keep
+    // them serial, but let a search or a reader open during a library refresh.
+    private val language = Semaphore(1)
+    private val browsing = Semaphore(2)
+    private val reader = Semaphore(1)
 
-    override suspend fun read(url: String, options: JSONObject): JSONObject = slots.withPermit {
+    override suspend fun read(url: String, options: JSONObject): JSONObject {
         require(url.startsWith("$SITE/browse?") || url.startsWith("$SITE/title/"))
+        return when {
+            options.optString("action") == "reader" -> reader.withPermit { open(url, options) }
+            options.optBoolean("chapters") -> language.withPermit {
+                browsing.withPermit { open(url, options) }
+            }
+            else -> browsing.withPermit { open(url, options) }
+        }
+    }
+
+    private suspend fun open(url: String, options: JSONObject): JSONObject {
         val session = Session()
-        try {
+        return try {
             session.load(url)
             session.poll(options)
         } catch (e: CancellationException) {
@@ -98,14 +112,16 @@ internal object SiteBrowser : Browser {
             var stage = "opening the page"
             val started = System.nanoTime()
             var advanced = started
-            delay(300)
+            delay(INITIAL_DELAY)
             while (true) {
                 val now = System.nanoTime()
                 if (now - advanced > 30_000_000_000L || now - started > 300_000_000_000L) {
                     throw IOException("MangaFire timed out while loading $stage. Open it in WebView and try again.")
                 }
                 val result = withTimeoutOrNull(8_000) {
-                    evaluate(if (installed) NEXT_STEP else install)
+                    if (installed) evaluate(NEXT_STEP)
+                    else if (evaluate(READY)?.contains("ready") == true) evaluate(install)
+                    else null
                 }
                 val data = readResult(result)
                 installed = data != null
@@ -120,7 +136,9 @@ internal object SiteBrowser : Browser {
                         }
                     }
                 }
-                delay(if (stage.startsWith("chapters ") || stage.startsWith("page ")) 205L else 320L)
+                // Short polls while advancing the reader and chapter lists.
+                // A slow site backs off without creating another WebView.
+                delay(pollDelay(data?.optInt("retryMs", 100) ?: 100, (now - advanced) / 1_000_000L))
             }
         }
 
@@ -132,6 +150,23 @@ internal object SiteBrowser : Browser {
         }
     }
 }
+
+internal const val INITIAL_DELAY = 100L
+internal fun pollDelay(requested: Int, elapsed: Long): Long =
+    when {
+        elapsed >= 5_000L -> 400L
+        elapsed >= 1_500L -> 200L
+        else -> requested.coerceIn(35, 200).toLong()
+    }
+
+// Keep sending a tiny probe until WebKit has a real document. On a slow
+// connection this avoids resending the full script at every navigation tick.
+internal const val READY = """
+    (function(){
+        return location.origin === 'https://mangafire.to' && document.body &&
+            document.readyState !== 'loading' ? 'ready' : null;
+    })()
+"""
 
 // No native JavaScript bridge is exposed to web content. Cross-origin redirects
 // never receive the caller's options or the list of previously known chapters.

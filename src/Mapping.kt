@@ -14,6 +14,7 @@ import java.util.Locale
 private val seriesLink = Regex("""(/title/[A-Za-z0-9]+(?:-[^/?#\\]+)?)(?:/chapter/[A-Za-z0-9_-]+)?/?""")
 private val chapterLink = Regex("""(/title/[A-Za-z0-9]+(?:-[^/?#\\]+)?)/chapter/[A-Za-z0-9_-]+/?""")
 private val cdn = Regex("""(?:[a-z0-9-]+\.)*mfcdn\d*\.(?:nl|xyz)""")
+internal const val COVER_VARIANT = "?mf_cover=1.6.5"
 
 internal fun seriesPath(input: String): String? {
     val path = when {
@@ -27,6 +28,8 @@ internal fun seriesPath(input: String): String? {
     }
     return seriesLink.matchEntire(path)?.groupValues?.get(1)
 }
+
+internal fun mangaPath(input: String): String? = seriesPath(input)?.plus(COVER_VARIANT)
 
 internal fun validChapter(path: String, parent: String? = null): Boolean {
     val series = chapterLink.matchEntire(path)?.groupValues?.get(1) ?: return false
@@ -50,7 +53,7 @@ internal fun readResult(raw: String?): JSONObject? {
 }
 
 internal fun parseManga(row: JSONObject, full: Boolean) = SManga.create().apply {
-    url = seriesPath(row.getString("url")) ?: throw IOException("Invalid MangaFire title link.")
+    url = mangaPath(row.getString("url")) ?: throw IOException("Invalid MangaFire title link.")
     title = row.getString("title").trim().ifEmpty { throw IOException("Title missing on MangaFire.") }
     thumbnail_url = assetUrl(row.optString("cover"))
     if (full) {

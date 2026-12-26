@@ -22,7 +22,7 @@ function makeMangaFireReader(options) {
             .replace(/@\d+(?=\.[a-z0-9]+(?:[?#]|$))/i, '')
             .replace(/^https:\/\/s\.mfcdn\.nl\b/i, 'https://mfcdn.nl');
         if (!full) return '';
-        return full + (full.includes('?') ? '&' : '?') + 'mf_cover=1.6.4';
+        return full + (full.includes('?') ? '&' : '?') + 'mf_cover=1.6.5';
     };
     const cover = el => {
         const img = one('img:not(.flag)', el);

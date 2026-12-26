@@ -4,12 +4,12 @@ MangaFire Web is an unofficial source for [MangaFire](https://mangafire.to/). It
 
 ## Install
 
-1. Copy [the signed APK](dist/tachiyomi-all.mangafireweb-v1.6.4.apk) to the **Files** app on your device. Keep the `.apk` extension. Current Tachimanga releases import the Android APK package.
+1. Copy [the signed APK](dist/tachiyomi-all.mangafireweb-v1.6.5.apk) to the **Files** app on your device. Keep the `.apk` extension. Current Tachimanga releases import the Android APK package.
 2. In an up-to-date Tachimanga, go to **Browse → Extensions → +**. Select the APK from Files. Review any prompt about trusting a locally signed extension.
 3. Go to **Browse → Sources** and open **MangaFire Web** under your preferred language. If it is hidden, enable that language in the source list.
 4. Open **Popular** or **Latest**, search for a title, then open a chapter. You can also paste a MangaFire `https://mangafire.to/title/…` link into source search.
 
-If your Tachimanga build explicitly documents JAR imports, you can try [the JAR](dist/tachiyomi-all.mangafireweb-v1.6.4.jar). On current iOS releases, a JAR may produce `content is not allowed in prolog` during import because the app expects the APK package. Follow [Tachimanga’s official import instructions](https://tachimanga.app/help/guides/extensions.html) if the app layout changes.
+If your Tachimanga build explicitly documents JAR imports, you can try [the JAR](dist/tachiyomi-all.mangafireweb-v1.6.5.jar). On current iOS releases, a JAR may produce `content is not allowed in prolog` during import because the app expects the APK package. Follow [Tachimanga’s official import instructions](https://tachimanga.app/help/guides/extensions.html) if the app layout changes.
 
 This package has its own source IDs. Installing it leaves existing MangaFire library entries on their original source. To move those entries, use [Tachimanga’s source migration](https://tachimanga.app/help/guides/source-migration.html) after confirming you can open a chapter.
 
@@ -18,7 +18,7 @@ This package has its own source IDs. Installing it leaves existing MangaFire lib
 - English, French, Japanese, Spanish, Latin American Spanish, Portuguese and Brazilian Portuguese, subject to availability on the site.
 - Monthly Popular, Latest, title search, direct title or chapter links, content-rating, genre, type, status, year, chapter-count and sort filters. The content-rating filter includes Erotica and Pornographic 18+ choices.
 - Cover, synopsis, credits, genres, publication status and chapter dates. Duplicate chapter numbers keep their separate links. MangaFire’s official releases are labeled **Official**.
-- Catalog and detail covers use MangaFire’s full 400×600 poster URL through the canonical CDN host, with a cache-busting query so an older 100×150 thumbnail is not reused after upgrading.
+- Catalog and detail covers use MangaFire’s full 400×600 poster URL through the canonical CDN host, with a cache-busting query so an older 100×150 thumbnail is not reused after upgrading. Manga entries also carry a cover-variant URL so Tachimanga creates a fresh cover record instead of reusing an existing low-resolution cache entry.
 - Numbered chapter lists, paged readers and vertical strips. Chapters appear in the order returned by the site. Volume-only listings are not included.
 
 ## If something does not load

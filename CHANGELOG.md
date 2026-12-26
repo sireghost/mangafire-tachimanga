@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.5
+
+- Add a cover-variant to each manga URL so Tachimanga creates a fresh cover cache record instead of reusing an older low-resolution entry.
+
 ## 1.6.4
 
 - Route full-size covers through MangaFire's canonical CDN host so Tachimanga receives a new cache key instead of an older 100×150 thumbnail entry.

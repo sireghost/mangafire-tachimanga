@@ -11,7 +11,7 @@ const source = JSON.parse(readFileSync('build/webview-test.json', 'utf8'));
 const next = new Script(source.next);
 const base = 'https://mangafire.to';
 const series = '/title/abc-example';
-const poster = 'https://mfcdn.nl/images/poster/example.webp?mf_cover=1.6.4';
+const poster = 'https://mfcdn.nl/images/poster/example.webp?mf_cover=1.6.5';
 const posterThumb = 'https://s.mfcdn.nl/images/poster/example@100.webp';
 
 function fixture(html, options = {}) {

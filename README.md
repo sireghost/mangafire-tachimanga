@@ -4,16 +4,18 @@ MangaFire Web is an unofficial source for [MangaFire](https://mangafire.to/). It
 
 ## Install and update
 
-Add this [extension repository](https://tachimanga.app/help/guides/repositories.html) to Tachimanga once.
+In **Settings → Extensions → Extension repositories** (or **Extension stores**), add this [repository](https://tachimanga.app/help/guides/repositories.html) by URL once. If you already have this store saved, keep the same entry.
 
-<https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/master/index.pb>
+<https://github.com/sireghost/mangafire-tachimanga/raw/master/index.pb>
 
-1. In **Browse → Extensions**, refresh the list. Enable **Multi** and allow mixed/18+ sources if needed.
-2. Select **MangaFire Web** from this repository. Tap **Install** or **Update**. A local APK import may appear as a separate entry. Choose the repository entry once to receive future updates there.
+1. In **Browse → Extensions**, refresh the list. Enable **Multi** and allow mixed/18+ sources if needed. The extension includes English and six other languages.
+2. Select **MangaFire Web** from this repository. Tap **Add** or **Install** the first time and **Update** for later releases. If the current version is installed, **Installed** is expected. A local APK import may appear as a separate entry. Choose the repository entry once if available.
 3. Go to **Browse → Sources** and open **MangaFire Web** under your language. Check the bottom of **Filters** for the running build. A local import can leave the Extensions list showing the original version.
 4. Open **Popular** or **Latest**, search for a title, then open a chapter. You can also paste a MangaFire `https://mangafire.to/title/…` link into source search.
 
-For manual installation, save [the signed APK](dist/tachiyomi-all.mangafireweb-v1.6.10.apk) in Files and use **Browse → Extensions → +**. The [repository JAR](dist/tachiyomi-all.mangafireweb-v1.6.10.jar) has a text XML manifest starting in 1.6.9. Older JARs could fail with “Content is not allowed in prolog.”
+If an update is missing, allow several minutes for GitHub caches to refresh and reopen **Browse → Extensions**. Check the version in the extension details and the version at the bottom of the source’s **Filters**. A file import can leave the details label behind. Make a backup before changing installations. Keep your library and existing source entries in place.
+
+For manual installation, save [the signed APK](dist/tachiyomi-all.mangafireweb-v1.6.11.apk) in Files and use **Browse → Extensions → +**. The [repository JAR](dist/tachiyomi-all.mangafireweb-v1.6.11.jar) has a text XML manifest starting in 1.6.9. Older JARs could fail with “Content is not allowed in prolog.”
 
 This package has its own source IDs. Installing it leaves existing MangaFire library entries on their original source. To move those entries, use [Tachimanga’s source migration](https://tachimanga.app/help/guides/source-migration.html) after confirming you can open a chapter.
 
@@ -57,7 +59,7 @@ The tests load the signed JAR against public Tachimanga interfaces, parse the ra
 
 ## GitHub distribution
 
-The [GitHub repository](https://github.com/sireghost/mangafire-tachimanga) also publishes a [legacy JSON index](https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/legacy/index.min.json) for older clients. Use one index at a time. The primary protobuf index includes direct links to the signed APK and JAR. Keep the signing identity and source IDs stable between updates.
+The [GitHub repository](https://github.com/sireghost/mangafire-tachimanga) also publishes a [legacy JSON index](https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/legacy/index.min.json) for older clients. Use one index at a time. The primary protobuf index and its ProtoJSON mirror point to the signed APK and JAR in [GitHub Releases](https://github.com/sireghost/mangafire-tachimanga/releases). The `repo` branch supports clients that resolve the GitHub repository by name. Keep the signing identity and source IDs stable between updates.
 
 ## Build and test on Windows
 
@@ -72,4 +74,4 @@ The build downloads the pinned JDK, Kotlin compiler, Android tools and compile-o
 
 The tests compare the compiled JavaScript against [the parser](web/MangaFire.js), inspect the package, run offline DOM fixtures, and load the JAR against [Tachimanga’s published host classes](https://github.com/tachimanga/Tachidesk-Server/tree/2e52214106ffab02d13ff61a620def78414a8a45). Network transport and native WebView callbacks are simulated for the desktop tests. Host code and test dependencies are excluded from both packages.
 
-To prepare a repository update after both packages pass, run `python tools/update_repo.py` with Python 3.10+ and `protobuf>=7.35.1`. The script checks the build outputs and uses the pinned [Keiyoushi schema](https://github.com/keiyoushi/extensions-source/blob/1284757b37c4acacd448faddceb532742bc5dcb9/.github/scripts/index.proto). Publish the indexes and versioned artifacts together.
+To prepare a repository update after both packages pass, run `python tools/update_repo.py` with Python 3.10+ and `protobuf>=7.35.1`. The script checks the build outputs and uses the pinned [Keiyoushi schema](https://github.com/keiyoushi/extensions-source/blob/1284757b37c4acacd448faddceb532742bc5dcb9/.github/scripts/index.proto). Publish and verify the signed release assets under the matching `v<version>` tag before updating the `master`, `repo` and `legacy` branches together.

@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="eu.kanade.tachiyomi.extension.all.mangafireweb"
-    android:versionCode="106010"
-    android:versionName="1.6.10">
+    android:versionCode="106011"
+    android:versionName="1.6.11">
     <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="35" />
-    <uses-feature android:name="tachiyomi.extension" android:required="false" />
+    <uses-feature android:name="tachiyomi.extension" />
     <application
         android:label="Tachiyomi: MangaFire Web"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:hasCode="true">
-        <meta-data android:name="tachiyomi.extension.class" android:value=".MangaFireFactory" />
+        <meta-data android:name="tachiyomi.extension.class" android:value="eu.kanade.tachiyomi.extension.all.mangafireweb.MangaFireFactory" />
         <meta-data android:name="tachiyomi.extension.nsfw" android:value="1" />
         <meta-data android:name="tachiyomix.name" android:value="MangaFire Web" />
         <meta-data android:name="tachiyomix.contentWarning" android:value="1" />

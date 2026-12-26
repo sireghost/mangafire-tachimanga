@@ -12,7 +12,9 @@ try {
     [xml] $manifest = Get-Content -Raw 'AndroidManifest.xml'
     $version = $manifest.manifest.GetAttribute('versionName', 'http://schemas.android.com/apk/res/android')
     $jar = Join-Path $PSScriptRoot "dist\tachiyomi-all.mangafireweb-v$version.jar"
-    if (-not (Test-Path -LiteralPath $jar) -or -not (Test-Path -LiteralPath "$Cache\kotlinc")) {
+    $metadata = Join-Path $PSScriptRoot "build\test-metadata\$version"
+    if (-not (Test-Path -LiteralPath $jar) -or -not (Test-Path -LiteralPath "$Cache\kotlinc") -or
+        -not (Test-Path -LiteralPath "$metadata\META-INF\main.kotlin_module")) {
         & "$PSScriptRoot\build.ps1" -Cache $Cache
     }
     $java = Join-Path $Cache 'jdk\bin\java.exe'
@@ -60,7 +62,7 @@ try {
     Write-Host "Compiling Tachimanga's host API and running the source integration tests."
     & $java @common -nowarn -classpath $cp -d "$run\host.jar" @hostKotlin tests\host
     $testcp = "$run\host.jar;$jar;$cp;$kotlin\lib\kotlin-stdlib.jar;$kotlin\lib\kotlin-reflect.jar"
-    & $java @common "-Xfriend-paths=$jar" -classpath $testcp -d "$run\checks.jar" tests\HostTest.kt
+    & $java @common "-Xfriend-paths=$jar" -classpath "$testcp;$metadata" -d "$run\checks.jar" tests\HostTest.kt
     & $java '-Dfile.encoding=UTF-8' -cp "$run\checks.jar;$testcp" test.mangafireweb.HostTestKt $jar
 } finally {
     Pop-Location

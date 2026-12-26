@@ -52,7 +52,7 @@ public final class CheckPackage {
                     meta.put(tag.getAttribute("android:name"), tag.getAttribute("android:value"));
                 }
                 String entry = meta.get("tachiyomi.extension.class");
-                require(".MangaFireFactory".equals(entry), "Entry point");
+                require((pkg + ".MangaFireFactory").equals(entry), "Fully qualified entry point");
                 require("1.6".equals(meta.get("tachiyomix.extensionLib")), "Extension API");
                 require("MangaFire Web".equals(meta.get("tachiyomix.name")), "Name");
                 require("1".equals(meta.get("tachiyomi.extension.nsfw")), "Legacy mixed content flag");
@@ -63,7 +63,9 @@ public final class CheckPackage {
                 require(icons == 5 && jar.getEntry("resources.arsc") != null, "Resources");
                 if (isJar) {
                     require("@mipmap/ic_launcher".equals(app.getAttribute("android:icon")), "JAR icon");
-                    String className = (pkg + entry).replace('.', '/') + ".class";
+                    require(jar.entries().nextElement().getName().equals("AndroidManifest.xml"), "JAR manifest must be first");
+                    require(jar.getEntry("META-INF/main.kotlin_module") == null, "Development metadata in JAR");
+                    String className = entry.replace('.', '/') + ".class";
                     require(jar.getEntry(className) != null, "Missing factory class");
                     require(jar.getEntry("classes.dex") == null, "Unexpected DEX in JVM archive");
                     for (var item : jar.stream().filter(e -> !e.isDirectory() && !e.getName().startsWith("META-INF/")).toList()) {

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.11
+
+- Publish the signed APK and JAR as versioned GitHub release assets. Provide matching protobuf and ProtoJSON indexes and keep the legacy feeds available.
+- Support clients that look for the GitHub `repo` branch. Existing repository URLs continue to work.
+- Put the text Android manifest first in the JAR, use an explicit factory class and sign the JAR with Android v1 signing. Keep the same signing certificate, package and seven source IDs.
+- Check the advertised source IDs against the running extension in host tests. Reading, search and chapter settings are unchanged.
+
 ## 1.6.10
 
 - Add six persistent Tachimanga source settings for each language. Select a default content rating, prefer volume releases, merge duplicates, prioritize official releases, control fast refresh and retry missing titles.

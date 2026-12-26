@@ -254,9 +254,17 @@ fun main(args: Array<String>) = runBlocking {
     check(sources.map { it.id }.distinct().size == sources.size)
     check(sources.map { it.id } == factory.createSources().map { it.id })
     check(sources.all { it.name == "MangaFire Web" })
+    val listing = JSONArray(File("index.min.json").readText()).getJSONObject(0).getJSONArray("sources")
+    check(listing.length() == sources.size)
+    repeat(listing.length()) { i ->
+        val advertised = listing.getJSONObject(i)
+        val source = sources.single { it.lang == advertised.getString("lang") } as HttpSource
+        check(source.id == advertised.getString("id").toLong()) { "Repository ID differs for ${source.lang}" }
+        check(source.name == advertised.getString("name") && source.baseUrl == advertised.getString("baseUrl"))
+    }
     check(sources.all { it.getFilterList().last().name == "MangaFire Web $BUILD_VERSION" })
     check(File(args.single()).name.endsWith("-v$BUILD_VERSION.jar"))
-    println("Loaded the signed JAR against Tachimanga's HttpSource. Seven distinct, stable source IDs.")
+    println("Loaded the signed JAR against Tachimanga's HttpSource. All seven source IDs match the repository.")
 
     val english = sources.single { it.lang == "en" }
     val sample = JSONObject().put("url", path).put("title", "Example").put("cover", cover)

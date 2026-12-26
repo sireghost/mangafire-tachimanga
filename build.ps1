@@ -82,10 +82,17 @@ try {
     # Preserve the literal extensionLib value (1.6) for the host APK parser.
     & "$tools\aapt2.exe" link -I $android --keep-raw-values --manifest "$root\AndroidManifest.xml" -o "$work\resources.ap_" "$work\res.zip"
     & "$jdk\jar.exe" --create --file "$work\code.jar" -C $classes .
-    Copy-Item -LiteralPath "$work\resources.ap_" -Destination "$work\unsigned.jar"
-    # Repository JARs carry a text manifest for the XML reader. The APK
-    # separately retains the binary manifest from aapt2.
-    & "$jdk\jar.exe" --update --file "$work\unsigned.jar" -C $root AndroidManifest.xml -C $classes .
+    # Put text XML first in the repository JAR, as in Keiyoushi's releases.
+    # Copy only the compiled resources from aapt2. Its manifest is binary.
+    $jarResources = Join-Path $work 'jar-resources'
+    New-Item -ItemType Directory -Path $jarResources | Out-Null
+    tar.exe -xf "$work\resources.ap_" -C $jarResources res resources.arsc
+    & "$jdk\jar.exe" --create --no-manifest --file "$work\unsigned.jar" -C $root AndroidManifest.xml -C $classes eu -C $jarResources res -C $jarResources resources.arsc
+    # Only the Kotlin test compiler needs the module map. Keep it out of
+    # META-INF in the release, where Android v1 verification ignores it.
+    $metadata = Join-Path $root "build\test-metadata\$version\META-INF"
+    New-Item -ItemType Directory -Force -Path $metadata | Out-Null
+    Copy-Item -LiteralPath "$classes\META-INF\main.kotlin_module" -Destination $metadata -Force
 
     # Keep one local signing identity for subsequent upgrades. Do not copy it to dist.
     $key = Join-Path $root '.signing\mangafire.p12'
@@ -99,8 +106,12 @@ try {
     }
     $baseName = "tachiyomi-all.mangafireweb-v$version"
     $jar = "$work\$baseName.jar"
-    & "$jdk\jarsigner.exe" -keystore $key -storepass:file $password -sigfile CERT -digestalg SHA-256 -sigalg SHA256withRSA -signedjar $jar "$work\unsigned.jar" mangafire
-    & "$jdk\jarsigner.exe" -verify $jar
+    $signer = "$tools\lib\apksigner.jar"
+    $signingArgs = @('--ks', $key, '--ks-key-alias', 'mangafire', '--ks-pass', "file:$password", '--v4-signing-enabled', 'false')
+    # A JVM archive needs the Android v1 / JAR signature only. Specify the
+    # SDK explicitly so the signer never tries to decode text as binary XML.
+    & $java -jar $signer sign @signingArgs --min-sdk-version 21 --v1-signer-name CERT --v1-signing-enabled true --v2-signing-enabled false --v3-signing-enabled false --out $jar "$work\unsigned.jar"
+    & $java -jar $signer verify --min-sdk-version 21 --max-sdk-version 28 --verbose $jar
     $artifacts = @($jar)
 
     if (-not $JarOnly) {
@@ -111,8 +122,8 @@ try {
         & "$jdk\jar.exe" --update --file "$work\unsigned.apk" -C $dex classes.dex
         & "$tools\zipalign.exe" -f 4 "$work\unsigned.apk" "$work\aligned.apk"
         $apk = "$work\$baseName.apk"
-        & $java -jar "$tools\lib\apksigner.jar" sign --ks $key --ks-key-alias mangafire --ks-pass "file:$password" --v4-signing-enabled false --out $apk "$work\aligned.apk"
-        & $java -jar "$tools\lib\apksigner.jar" verify --verbose $apk
+        & $java -jar $signer sign @signingArgs --out $apk "$work\aligned.apk"
+        & $java -jar $signer verify --verbose $apk
         $artifacts += $apk
     }
     & $java '-Dfile.encoding=UTF-8' -cp "$Cache\apk-parser.jar" tests\CheckPackage.java @artifacts

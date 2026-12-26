@@ -38,6 +38,8 @@ The signed JAR was loaded against the public Tachimanga host interfaces and mode
 
 The `dist` folder contains the signed APK and JAR for each built version. A GitHub release can host the APK for convenient online download. Keep the `.signing` folder private because future updates must use the same signing identity. Tachimanga builds may still require importing each downloaded APK through its Extensions screen, depending on whether that build supports a custom extension repository.
 
+This repository includes `index.pb` in Tachimanga's extension repository format. After publishing, add the raw GitHub URL ending in `/index.pb` to Tachimanga's extension repositories. Future APK versions can then be discovered from the repository instead of being copied through USB.
+
 ## Build and test on Windows
 
 Run these commands from the project directory in PowerShell 7.4 or newer. Tests also use Node.js 22 or newer.

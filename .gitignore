@@ -9,3 +9,4 @@ node_modules/
 __pycache__/
 .transfer-python/
 .gh/
+.index-python/

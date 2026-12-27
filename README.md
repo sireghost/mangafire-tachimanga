@@ -5,10 +5,10 @@ Install any of these five unofficial extensions from one store on iPhone or iPad
 | Extension and guide | Version | Language filter | Highlights |
 | --- | --- | --- | --- |
 | [Comix Web](sources/comixweb/README.md) | [1.6.4](https://github.com/sireghost/mangafire-tachimanga/releases/tag/comixweb-v1.6.4) | English | Three domains, genre and tag exclusions, release groups and optional merging |
-| [MangaDistrict Web](sources/mangadistrictweb/README.md) | [1.6.16](https://github.com/sireghost/mangafire-tachimanga/releases/tag/mangadistrictweb-v1.6.16) | English | Separate official, uncensored and fan series, adjustable cover quality, volume-qualified chapter links, direct loading and optional WebView |
-| [MangaDistrict Merge](sources/mangadistrictmergeweb/README.md) | [1.6.1](https://github.com/sireghost/mangafire-tachimanga/releases/tag/mangadistrictmergeweb-v1.6.1) | English | Conservative edition merging by exact title, author and compatible artist metadata, with edition and scanlator labels |
+| [MangaDistrict Web](sources/mangadistrictweb/README.md) | [1.6.17](https://github.com/sireghost/mangafire-tachimanga/releases/tag/mangadistrictweb-v1.6.17) | English | Separate official, uncensored and fan series, adjustable cover quality, high-resolution srcset covers, volume-qualified chapter links, direct loading and optional WebView |
+| [MangaDistrict Merge](sources/mangadistrictmergeweb/README.md) | [1.6.3](https://github.com/sireghost/mangafire-tachimanga/releases/tag/mangadistrictmergeweb-v1.6.3) | English | Conservative edition merging by exact title, author and compatible artist metadata, high-resolution covers, with edition and scanlator labels |
 | [ToonGod Web](sources/toongodweb/README.md) | [1.6.4](https://github.com/sireghost/mangafire-tachimanga/releases/tag/toongodweb-v1.6.4) | English | Alias matching, genre combinations and full-size covers |
-| [MangaFire Web](#mangafire-web) | [1.6.12](https://github.com/sireghost/mangafire-tachimanga/releases/tag/v1.6.12) | Multi | Seven languages, merged editions and selectable scanlator labels |
+| [MangaFire Web](#mangafire-web) | [1.6.13](https://github.com/sireghost/mangafire-tachimanga/releases/tag/v1.6.13) | Multi | Seven languages, merged editions, selectable scanlator labels and refreshed high-resolution cover caching |
 
 ## Install and update
 
@@ -35,7 +35,7 @@ The extensions keep distinct releases by default. Back up your library before en
 
 [MangaFire](https://mangafire.to/) supports direct title and chapter links in search. To confirm the running build, check the bottom of **Filters**.
 
-For manual installation, save [the signed APK](dist/tachiyomi-all.mangafireweb-v1.6.12.apk) in Files and use **Browse → Extensions → +**. The [repository JAR](dist/tachiyomi-all.mangafireweb-v1.6.12.jar) uses a text XML manifest starting in 1.6.9. Older JARs could fail with “Content is not allowed in prolog.”
+For manual installation, save [the signed APK](dist/tachiyomi-all.mangafireweb-v1.6.13.apk) in Files and use **Browse → Extensions → +**. The [repository JAR](dist/tachiyomi-all.mangafireweb-v1.6.13.jar) uses a text XML manifest starting in 1.6.9. Older JARs could fail with “Content is not allowed in prolog.”
 
 ### Source settings
 
@@ -96,7 +96,7 @@ The build verifies the pinned downloads for the JDK, Kotlin compiler, Android to
 
 ## Publishing updates
 
-MangaFire uses [AndroidManifest.xml](AndroidManifest.xml) and tags such as `v1.6.12`. Each English extension has its own version and source ID in [sources/catalog.json](sources/catalog.json) and a release tag in the form `<slug>-v<version>`, such as `comixweb-v1.6.1`. Increment only the affected versions. Keep package names, source IDs and the signing identity stable.
+MangaFire uses [AndroidManifest.xml](AndroidManifest.xml) and tags such as `v1.6.13`. Each English extension has its own version and source ID in [sources/catalog.json](sources/catalog.json) and a release tag in the form `<slug>-v<version>`, such as `comixweb-v1.6.1`. Increment only the affected versions. Keep package names, source IDs and the signing identity stable.
 
 The [protobuf index](index.pb) and its [ProtoJSON mirror](index.json) point to the signed APK and JAR in [GitHub Releases](https://github.com/sireghost/mangafire-tachimanga/releases). A [legacy JSON index](https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/legacy/index.min.json) remains available for older clients. Use one index at a time. The `repo` branch supports clients that resolve stores by GitHub name.
 

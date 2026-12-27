@@ -22,11 +22,19 @@ function makeMangaFireReader(options) {
             .replace(/@\d+(?=\.[a-z0-9]+(?:[?#]|$))/i, '')
             .replace(/^https:\/\/s\.mfcdn\.nl\b/i, 'https://mfcdn.nl');
         if (!full) return '';
-        return full + (full.includes('?') ? '&' : '?') + 'mf_cover=1.6.5';
+        return full + (full.includes('?') ? '&' : '?') + 'mf_cover=1.6.13';
     };
     const cover = el => {
         const img = one('img:not(.flag)', el);
+        const srcset = img ? ['data-srcset', 'srcset'].flatMap(key =>
+            attr(img, key).split(',').map(value => {
+                const parts = value.trim().split(/\s+/);
+                const width = Number((parts[1] || '').replace(/w$/, '')) || 0;
+                try { return [width, new URL(parts[0], location.origin).href]; }
+                catch (_) { return [width, parts[0] || '']; }
+            })).sort((a, b) => b[0] - a[0]).map(value => value[1]) : [];
         const candidates = img ? [
+            ...srcset,
             img.currentSrc,
             img.getAttribute('src'),
             attr(img, 'data-src'),

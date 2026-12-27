@@ -1,2 +1,2 @@
-9557ff2a034e2d8eec6ac5c81d231ba1c32287ce362fc5dd3b1ec8185a949757  tachiyomi-en.mangadistrictmergeweb-v1.6.1.jar
-97e646937a8d70c1bd6df5aa506edf7e3031ba44f121c31ed7263d4dadba8cf2  tachiyomi-en.mangadistrictmergeweb-v1.6.1.apk
+2d419bdb171bffedc161fb4c724b672353a8897fc2cad751960af03164e81d4e  tachiyomi-en.mangadistrictmergeweb-v1.6.3.jar
+e13f87059b4311bdc8da147f44f5a26fa421a453c170bcce0eeb734294597e09  tachiyomi-en.mangadistrictmergeweb-v1.6.3.apk

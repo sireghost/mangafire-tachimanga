@@ -1,6 +1,6 @@
 # MangaDistrict Merge
 
-This is a separate MangaDistrict source for users who want edition pages combined. The existing **MangaDistrict Web** source stays unchanged and keeps every series separate.
+This is a separate MangaDistrict source for users who want edition pages combined. The existing **MangaDistrict Web** source stays unchanged and keeps every series separate. It also selects the largest available `srcset` cover when the site omits a dedicated full-size cover attribute.
 
 [Open MangaDistrict](https://mangadistrict.com/) · [Tachimanga repository](https://github.com/sireghost/mangafire-tachimanga/raw/master/index.pb)
 
@@ -8,7 +8,7 @@ In **Browse → Extensions**, enable **English** and allow mixed-content sources
 
 ## What is merged
 
-The source is deliberately conservative. It combines results only when all of the following are true.
+The source is deliberately conservative. It combines results only when all of the following are true. Only complete recognized edition tags are removed from the title. Parenthesized text with extra words remains title data.
 
 - The normalized titles are exactly the same after removing an edition tag such as `(Official)`, `(Uncensored)` or `(Uncensored Fan Edition)`.
 - The series pages provide the same non-empty author.

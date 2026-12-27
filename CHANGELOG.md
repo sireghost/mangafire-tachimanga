@@ -1,5 +1,20 @@
 # Changelog
 
+## MangaFire Web 1.6.13
+
+- Select the largest available poster from `srcset` when MangaFire provides multiple cover sizes.
+- Bump the cover cache key so existing installations request the refreshed high-resolution cover instead of reusing an older thumbnail.
+
+## MangaDistrict Merge 1.6.3
+
+- Remove only complete, recognized edition tags during exact-title merging.
+- Preserve parenthesized title text such as `(Official Release)` and `(Uncensored Version)`.
+
+## MangaDistrict Web 1.6.17 and MangaDistrict Merge 1.6.2
+
+- Select the highest-resolution cover from `srcset` when MangaDistrict does not expose a dedicated full-size cover attribute.
+- Keep the existing full-size cover preference and the smaller-cover setting.
+
 ## MangaDistrict Merge 1.6.1
 
 - Add a separate MangaDistrict package so the existing MangaDistrict Web source remains unchanged.

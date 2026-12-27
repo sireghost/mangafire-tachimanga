@@ -18,6 +18,7 @@ import org.jsoup.nodes.Element
 import org.jsoup.select.Evaluator
 import org.jsoup.select.QueryParser
 import java.io.IOException
+import java.net.URI
 import java.util.concurrent.atomic.AtomicLong
 
 internal fun transport(source: WebSource, options: Options): Browser =
@@ -97,16 +98,35 @@ private fun Element.links(selector: String): String =
 private fun Element.links(selector: Evaluator): String =
     select(selector).map { it.text().trim() }.filter { it.isNotBlank() }.distinct().joinToString(", ")
 
+private val srcsetWidth = Regex("""^(\d+)w$""")
+
+private fun Element.absolute(value: String): String {
+    value.toHttpUrlOrNull()?.let { return it.toString() }
+    val base = baseUri().takeIf { it.isNotBlank() } ?: return ""
+    return runCatching { URI(base).resolve(value).toString() }.getOrDefault("")
+}
+
 private fun Element?.picture(preferFull: Boolean = true): String {
     val img = this ?: return ""
     val fields = if (preferFull) FULL_COVER_FIELDS else SMALL_COVER_FIELDS
-    for (field in fields) {
+    val direct = fields.mapNotNull { field ->
         val value = img.attr(field).trim()
-        if (value.isBlank() || value.startsWith("data:", true)) continue
-        val link = img.absUrl(field)
-        if (!placeholder.containsMatchIn(link) && imageUrl(link, true) != null) return link
+        if (value.isBlank() || value.startsWith("data:", true)) return@mapNotNull null
+        img.absUrl(field).takeIf { !placeholder.containsMatchIn(it) && imageUrl(it, true) != null }
     }
-    return ""
+    val srcset = listOf("data-srcset", "srcset").flatMap { field ->
+        img.attr(field).split(',').mapNotNull { candidate ->
+            val parts = candidate.trim().split(Regex("\\s+"))
+            val raw = parts.firstOrNull().orEmpty()
+            val width = parts.drop(1).firstNotNullOfOrNull { srcsetWidth.matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }
+                ?: 0
+            if (raw.isBlank()) return@mapNotNull null
+            val link = img.absolute(raw)
+            link.takeIf { !placeholder.containsMatchIn(it) && imageUrl(it, true) != null }?.let { width to it }
+        }
+    }.sortedWith(if (preferFull) compareByDescending<Pair<Int, String>> { it.first } else compareBy { it.first })
+        .map { it.second }
+    return (if (preferFull) srcset + direct else direct + srcset).firstOrNull().orEmpty()
 }
 
 private fun coverQuality(url: String): Int = when {

@@ -32,7 +32,7 @@ import java.io.IOException
 import java.util.TimeZone
 
 private const val path = "/title/ab12-example"
-private const val cover = "https://mfcdn.nl/images/poster/example.webp?mf_cover=1.6.5"
+private const val cover = "https://mfcdn.nl/images/poster/example.webp?mf_cover=1.6.13"
 private const val pageBase = "https://k99.mfcdn1.xyz/mf/test-page-"
 
 private class Playback : Browser {
@@ -372,7 +372,7 @@ fun main(args: Array<String>) = runBlocking {
     check(richUrl.queryParameter("sort") == "year:desc")
     val direct = source.getSearchManga(1, "$SITE$path/chapter/abc0?x=3#page", FilterList())
     val manga = direct.mangas.single()
-    check(!direct.hasNextPage && manga.initialized && manga.url == "$path?mf_cover=1.6.5")
+    check(!direct.hasNextPage && manga.initialized && manga.url == "$path?mf_cover=1.6.13")
     check(source.getMangaUrl(manga) == "$SITE$path" && manga.artist == "Artist")
     check(manga.status == SManga.ONGOING && manga.genre == "Drama, Adventure")
     check(manga.title == "Example" && manga.author == "Someone" && manga.thumbnail_url == cover)

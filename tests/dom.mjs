@@ -11,7 +11,7 @@ const source = JSON.parse(readFileSync('build/webview-test.json', 'utf8'));
 const baseline = JSON.parse(readFileSync('build/v168-scripts.json', 'utf8'));
 const base = 'https://mangafire.to';
 const series = '/title/abc-example';
-const poster = 'https://mfcdn.nl/images/poster/example.webp?mf_cover=1.6.5';
+const poster = 'https://mfcdn.nl/images/poster/example.webp?mf_cover=1.6.13';
 const posterThumb = 'https://s.mfcdn.nl/images/poster/example@100.webp';
 
 function fixture(html, options = {}, bridge = source) {
@@ -63,6 +63,16 @@ test('catalog upgrades MangaFire poster thumbnails to full-size cache-busted cov
 test('catalog ignores a placeholder when a lazy poster attribute is present', () => {
     const card = '<a href="' + series + '"><img src="/images/placeholder.webp" ' +
         'data-src="' + posterThumb + '"><span class="manga-row__title">Example</span></a>';
+    const { run } = fixture('<section class="results"><span class="results__count">1 titles</span>' +
+        card + '</section>', { action: 'catalog' });
+    assert.deepEqual(run().items, [{ url: series, title: 'Example', cover: poster }]);
+});
+
+test('catalog chooses the largest MangaFire poster from srcset', () => {
+    const card = '<a href="' + series + '"><img src="/images/placeholder.webp" ' +
+        'srcset="https://s.mfcdn.nl/images/poster/example@100.webp 100w, ' +
+            'https://s.mfcdn.nl/images/poster/example@400.webp 400w">' +
+        '<span class="manga-row__title">Example</span></a>';
     const { run } = fixture('<section class="results"><span class="results__count">1 titles</span>' +
         card + '</section>', { action: 'catalog' });
     assert.deepEqual(run().items, [{ url: series, title: 'Example', cover: poster }]);

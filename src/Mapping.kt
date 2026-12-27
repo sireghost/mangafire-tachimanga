@@ -14,7 +14,7 @@ import java.util.Locale
 private val seriesLink = Regex("""(/title/[A-Za-z0-9]+(?:-[^/?#\\]+)?)(?:/chapter/[A-Za-z0-9_-]+)?/?""")
 private val chapterLink = Regex("""(/title/[A-Za-z0-9]+(?:-[^/?#\\]+)?)/chapter/[A-Za-z0-9_-]+/?""")
 private val cdn = Regex("""(?:[a-z0-9-]+\.)*mfcdn\d*\.(?:nl|xyz)""")
-internal const val COVER_VARIANT = "?mf_cover=1.6.5"
+internal const val COVER_VARIANT = "?mf_cover=1.6.13"
 private const val MERGED_PREFIX = "merged:"
 
 internal fun seriesPath(input: String): String? {

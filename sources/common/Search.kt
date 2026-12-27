@@ -108,16 +108,24 @@ internal fun normalizedTitle(value: String): String {
 internal fun matchKey(value: String) = Normalizer.normalize(normalizedTitle(value), Normalizer.Form.NFKC)
     .lowercase(Locale.ROOT).replace(punctuation, "")
 
-private val mergeEditionMarker = Regex(
-    "(?i)(?:18\\s*\\+|19\\s*\\+|r-?1[89]\\+?|\\b(?:uncensored|unofficial|official|fan(?:\\s+edition)?)\\b)",
+private val mergeEditionTag = setOf(
+    "18+", "19+", "r18", "r18+", "r 18", "r 18+",
+    "official", "lezhin official", "uncensored", "lezhin uncensored", "unofficial",
+    "fan", "fan edition", "official uncensored", "uncensored official",
+    "unofficial uncensored", "uncensored unofficial", "uncensored fan",
+    "uncensored fan edition", "fan uncensored", "fan uncensored edition",
+    "official fan", "official fan edition",
 )
+
+private fun isMergeEditionTag(value: String): Boolean = value.lowercase(Locale.ROOT)
+    .replace(Regex("[^a-z0-9+]+"), " ").trim() in mergeEditionTag
 
 /** Remove only explicit edition tags for merging. Other parenthesized text is title data. */
 internal fun mergeNormalizedTitle(value: String): String {
     val term = value.replace(whitespace, " ").trim()
     return term.replace(bracketTag) { match ->
         val content = match.groupValues[1].ifBlank { match.groupValues[2] }
-        if (mergeEditionMarker.containsMatchIn(content)) " " else match.value
+        if (isMergeEditionTag(content)) " " else match.value
     }.replace(whitespace, " ").trim().ifEmpty { term }
 }
 

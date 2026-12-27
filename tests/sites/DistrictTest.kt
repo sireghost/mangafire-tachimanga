@@ -96,6 +96,15 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
     val duplicateCover = source.getPopularManga(1)
     check(duplicateCover.mangas.single { it.url == path }.thumbnail_url ==
         "https://cdn.mangadistrict.com/thumbnail/river-full.webp")
+    html = catalog.replace(
+        "data-default-src=\"https://cdn.mangadistrict.com/thumbnail/river.webp\"",
+        "data-srcset=\"https://cdn.mangadistrict.com/thumbnail/river-350.webp 350w, " +
+            "https://cdn.mangadistrict.com/thumbnail/river-700.webp 700w\" " +
+            "data-default-src=\"https://cdn.mangadistrict.com/thumbnail/river-350.webp\"",
+    )
+    val srcsetCover = source.getPopularManga(1)
+    check(srcsetCover.mangas.single { it.url == path }.thumbnail_url ==
+        "https://cdn.mangadistrict.com/thumbnail/river-700.webp")
     html = catalog
     source.getPopularManga(2)
     check(requests.last().toString() == "$home/series/page/2/?m_orderby=views")
@@ -183,6 +192,11 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
         html = titleDataCatalog
         val titleData = source.getSearchManga(1, "The River", FilterList())
         check(titleData.mangas.any { it.url == "/series/river-1994/" })
+        html = titleDataCatalog.replace(
+            "The River (1994)", "The River (Official Release)",
+        )
+        val titleText = source.getSearchManga(1, "The River", FilterList())
+        check(titleText.mangas.any { it.url == "/series/river-1994/" })
         html = mergeCatalog
         mismatch = true
         val separate = source.getSearchManga(1, "The River", FilterList())

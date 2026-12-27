@@ -30,17 +30,21 @@ test('list catalog, full cover URLs, first, last and numeric-only navigation', (
     assert.equal(grid.step().next, false);
 });
 
-test('catalog replaces a duplicate small Comix cover with the full image', () => {
-    const duplicate = html('archive').replace(
-        '    </div></div>\n    <nav',
-        '        <article class="lrow"><a class="lrow__poster" href="/title/bb1-ocean">' +
-        '<img src="/images/covers/bb/11/ocean.jpg"></a><a class="lrow__title-link" ' +
-        'href="/title/bb1-ocean"><h3 class="lrow__title">Ocean</h3></a></article>\n' +
-        '    </div></div>\n    <nav',
-    );
-    const result = open('catalog', duplicate, '/browse/').step();
-    assert.equal(result.items.find(x => x.url === '/title/bb1-ocean').cover,
-        'https://comix.li/images/covers/bb/11/ocean.jpg');
+test('duplicate Comix cards prefer an explicit full cover and honor the data-saving setting', () => {
+    for (const fullCovers of [true, false]) {
+        const page = open('catalog', html('archive'), '/browse', { fullCovers });
+        const card = page.document.querySelector('[href="/title/bb1-ocean"]').closest('article');
+        const duplicate = card.cloneNode(true);
+        duplicate.querySelector('img').setAttribute('src', '/images/covers/bb/11/updated.jpg');
+        card.after(duplicate);
+        for (const reverse of [false, true]) {
+            if (reverse) card.before(duplicate);
+            const result = page.step();
+            assert.equal(result.items.length, 2);
+            assert.equal(result.items[1].cover, 'https://comix.li/images/covers/bb/11/' +
+                (fullCovers ? 'updated.jpg' : 'ocean@280.jpg'));
+        }
+    }
 });
 
 test('wrong page, incomplete load, site errors and genuine empty results', () => {
@@ -76,6 +80,78 @@ test('metadata, alternate names, combined credits, useful labels and no uploader
     assert.equal(metadata.info.artist, 'Writer A, Writer B, Artist C');
     assert.equal(metadata.info.description, 'Two sailors find a hidden island.');
     assert.equal(metadata.chapters, undefined);
+});
+
+test('a finished series can still have outstanding chapters on Comix', () => {
+    const finished = html('series').replace('Releasing', 'Finished');
+    const badge = '<span class="mpage__badge mpage__badge--incomplete">Incomplete · 410 / 412</span>';
+    const content = finished.replace('Finished</span>', 'Finished</span>' + badge);
+    const partial = open('series', content, series).step();
+    assert.equal(partial.info.incomplete, true);
+    assert.ok(partial.info.description.endsWith('Available on Comix: 410 of 412 chapters.'));
+    assert.equal(partial.chapters.length, 4, 'publication count and release count are separate');
+    assert.equal(open('series', finished, series).step().info.incomplete, false);
+});
+
+test('the temporary group selection restores the site choice on success and on a bad release', () => {
+    for (const broken of [false, true]) {
+        const page = open('series', html('series'), series);
+        const menu = page.document.querySelector('.mpage__group');
+        const trigger = menu.querySelector('button');
+        trigger.setAttribute('aria-expanded', 'false');
+        trigger.textContent = 'Harbor Scans';
+        const choices = [];
+        trigger.addEventListener('click', () => {
+            trigger.setAttribute('aria-expanded', 'true');
+            for (const label of ['All groups', 'Harbor Scans']) {
+                const item = page.document.createElement('button');
+                item.setAttribute('role', 'menuitemradio');
+                item.textContent = label;
+                item.addEventListener('click', () => {
+                    choices.push(label);
+                    trigger.textContent = label;
+                    trigger.setAttribute('aria-expanded', 'false');
+                    for (const other of menu.querySelectorAll('[role=menuitemradio]')) other.remove();
+                });
+                menu.appendChild(item);
+            }
+        });
+        if (broken) page.document.querySelector('.mchap-row__primary').setAttribute('href', '/title/other/321');
+        let result;
+        for (let i = 0; i < 15; i++) {
+            result = page.step();
+            if (result.state !== 'wait') break;
+            page.advance(100);
+        }
+        if (broken) assert.match(result.message, /link/);
+        else assert.equal(result.chapters.length, 4);
+        assert.deepEqual(choices, ['All groups', 'Harbor Scans']);
+        assert.equal(trigger.textContent, 'Harbor Scans');
+    }
+});
+
+test('an active search cannot shrink the saved list and ascending order uses a full scan', () => {
+    const search = '<label class="mchap-search"><input value="7"></label>';
+    const filtered = open('series', html('series').replace('<ul', search + '<ul'), series);
+    assert.match(filtered.step().message, /search/);
+    const previous = numbers(60).reverse().map(chapterPath);
+    const page = open('series', html('series'), series, {previous, previousCount: 60});
+    const section = page.document.querySelector('.mpage__chapters');
+    const toolbar = '<div class="mchap-toolbar__sort"><button aria-pressed="true" title="Sort by chapter (asc)"></button></div>';
+    section.innerHTML = toolbar + sectionPage(60, 1);
+    assert.equal(page.step().state, 'wait');
+    section.innerHTML = toolbar + sectionPage(60, 2);
+    assert.equal(page.step().state, 'wait');
+    section.innerHTML = toolbar + sectionPage(60, 3);
+    const full = page.step();
+    assert.equal(full.resume, 0);
+    assert.deepEqual(full.chapters.map(row => row.url), [...previous].reverse());
+    const mixed = open('series', html('series'), series);
+    const container = mixed.document.querySelector('.mpage__chapters');
+    container.innerHTML = sectionPage(30, 1);
+    mixed.step();
+    container.innerHTML = toolbar + sectionPage(30, 2);
+    assert.match(mixed.step().message, /sort order changed/);
 });
 
 test('chapter group filters, changed links, duplicates, partial results and no chapters', () => {
@@ -214,6 +290,7 @@ function readerWindow(count, mode, start, skip = 0, radius = 2) {
 for (const [mode, count, start, radius] of [
     ['single', 34, 5, 2], ['long-strip', 40, 1, 2], ['long-strip', 143, 83, 2],
     ['long-strip', 202, 1, 2], ['single', 21, 17, 0],
+    ['long-strip', 299, 179, 3], ['single', 97, 1, 5], ['single', 100, 92, 1],
 ]) {
     test(mode + ' reader collects all ' + count + ' pages from a moving window, radius ' + radius, () => {
         const {view, moves, expected} = readerWindow(count, mode, start, 0, radius);
@@ -226,9 +303,52 @@ for (const [mode, count, start, radius] of [
         assert.equal(result.state, 'done');
         assert.deepEqual(result.pages, expected);
         assert.equal(moves.at(-1), start);
-        assert.ok(moves.length <= (radius ? Math.ceil(count / 5) + 2 : count + 3));
+        assert.ok(moves.length <= Math.ceil(count / (2 * radius + 1)) + 2);
     });
 }
+
+test('a slow image does not cause a click on every poll and a delayed response still completes', () => {
+    const {view, main, moves, expected} = readerWindow(12, 'long-strip', 1, 4);
+    for (let i = 0; i < 80; i++) {
+        assert.equal(view.step().state, 'wait');
+        view.advance(50);
+    }
+    assert.ok(moves.length <= 6);
+    assert.equal(moves.at(-1), 4);
+    main.querySelector('[data-page="4"]').innerHTML =
+        '<img class="rpage-page__img" alt="Page 4" src="' + expected[3] + '">';
+    for (let i = 0; i < 12; i++) {
+        const result = view.step();
+        if (result.state === 'done') {
+            assert.deepEqual(result.pages, expected);
+            assert.equal(moves.at(-1), 1);
+            return;
+        }
+        view.advance(result.retryMs);
+    }
+    assert.fail('The reader did not resume after the image arrived');
+});
+
+test('unmounted slots, an unrelated preview and shuffled controls keep numeric page identity', () => {
+    const {view, main, bar, expected, moves} = readerWindow(23, 'single', 7, 0, 3);
+    const buttons = Array.from(bar.children);
+    bar.replaceChildren(...buttons.slice(12), ...buttons.slice(0, 12));
+    for (let i = 0; i < 12; i++) {
+        const preview = view.document.createElement('img');
+        preview.className = 'rpage-page__img';
+        preview.setAttribute('alt', 'Page 1');
+        preview.setAttribute('src', 'https://abc.example.site/hi/preview');
+        main.prepend(preview);
+        const result = view.step();
+        if (result.state === 'done') {
+            assert.deepEqual(result.pages, expected);
+            assert.equal(moves.at(-1), 7);
+            return;
+        }
+        view.advance(result.retryMs);
+    }
+    assert.fail('Shuffled controls stalled');
+});
 
 test('revisit a missing image, wait for the real link and preserve reading order', () => {
     const {view, main, moves, expected} = readerWindow(8, 'long-strip', 1, 4);
@@ -330,6 +450,25 @@ test('switching domains keeps relative paths but rejects a different series mid-
     assert.equal(view.step().chapters.length, 38);
     view.location.href = 'https://comix.ws/title/different?page=2';
     assert.match(view.step().message, /another title/);
+});
+
+test('a renamed title or chapter still requires both stable Comix IDs', () => {
+    const updated = '/title/bb1-ocean-renamed/1004-chapter-seven';
+    const page = open('reader', html('reader'), updated, {path: reader});
+    assert.equal(page.step().pages.length, 3);
+    for (const address of [
+        updated.replace('bb1-', 'bb2-'),
+        updated.replace('/1004-', '/1005-'),
+        updated.replace('/1004-', '/10040-'),
+        updated + '/another',
+        series,
+    ]) {
+        page.location.pathname = address;
+        assert.match(page.step().message, /redirected/);
+    }
+    const newer = series + '-new';
+    const title = open('series', html('series').replaceAll(series, newer), newer, {path: series});
+    assert.equal(title.step().chapters.length, 4);
 });
 
 test('numbered reader slots retain their order even when the controls and images are reversed', () => {

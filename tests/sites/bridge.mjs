@@ -17,15 +17,23 @@ for await (const line of input) {
         }
         let scope = views.get(id);
         if (typeof html === 'string') {
-            const { document } = parseHTML(html);
+            const { document, Event } = parseHTML(html);
             if (scope) {
                 scope.document.head.replaceWith(document.head);
                 scope.document.body.replaceWith(document.body);
             } else {
                 const location = new URL(url);
                 const window = { location, document };
-                scope = createContext({ URL, document, location, window });
+                scope = createContext({ URL, document, location, window, MouseEvent: Event });
                 views.set(id, scope);
+            }
+            if (scope.location.hostname === 'mangafire.to') {
+                // LinkeDOM omits the native origin and pathname properties.
+                for (const anchor of scope.document.querySelectorAll('a[href]')) {
+                    const target = new URL(anchor.getAttribute('href'), scope.location);
+                    anchor.pathname = target.pathname;
+                    anchor.origin = target.origin;
+                }
             }
         }
         if (!scope || !script) throw new Error('Missing fixture or JavaScript');

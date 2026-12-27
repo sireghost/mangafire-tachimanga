@@ -10,6 +10,7 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.ConfigurableSource
 import eu.kanade.tachiyomi.source.SourceFactory
 import eu.kanade.tachiyomi.source.getPreferenceKey
+import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
@@ -25,6 +26,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import test.host.checkConcurrentSearch
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.addSingleton
 import java.io.File
@@ -84,6 +86,73 @@ private suspend fun rejects(block: suspend () -> Any?) {
     }
 }
 
+private fun FilterList.tag(group: String, name: String, exclude: Boolean = false) {
+    val tag = filterIsInstance<Tags>().single { it.name == group }.state.single { it.name == name }
+    tag.state = if (exclude) Filter.TriState.STATE_EXCLUDE else Filter.TriState.STATE_INCLUDE
+}
+
+private fun FilterList.choose(group: String, vararg names: String) {
+    val options = filterIsInstance<Multiple>().single { it.name == group }.state
+    for (name in names) options.single { it.name == name }.state = true
+}
+
+private suspend fun advancedSearch(source: HttpSource, playback: Playback) {
+    val filters = source.getFilterList()
+    val sizes = filters.filterIsInstance<Tags>().associate { it.name to it.state.size }
+    check(sizes == mapOf("Genres" to 30, "Themes" to 34, "Formats" to 9, "Demographic" to 5))
+    filters.tag("Genres", "Action")
+    filters.tag("Genres", "Adventure")
+    filters.tag("Genres", "Horror", true)
+    filters.tag("Themes", "Reincarnation")
+    filters.tag("Themes", "Magic", true)
+    filters.tag("Formats", "Full Color")
+    filters.tag("Formats", "Long Strip", true)
+    filters.tag("Demographic", "Shounen", true)
+    filters.tag("Demographic", "Josei")
+    filters.choose("Types", "Manhwa", "Manhua")
+    filters.choose("Status", "Releasing", "On hiatus")
+    filters.filterIsInstance<Choice>().single().state = 1
+    val sort = filters.filterIsInstance<Order>().single()
+    sort.state = sort.displayValues.indexOf("Most followed")
+    val before = playback.requests.size
+    source.getSearchManga(1, "Book", filters)
+    val url = playback.requests.last().first.toHttpUrl()
+    check(url.queryParameter("genres_in") == "1,78,268978")
+    check(url.queryParameter("genres_ex") == "530,268946,268976,268918")
+    check(url.queryParameter("theme_ids") == "268956")
+    check(url.queryParameter("demographics") == "268919")
+    check(url.queryParameter("types") == "manhwa,manhua" && url.queryParameter("statuses") == "releasing,on_hiatus")
+    check(url.queryParameter("sort") == "follows_total:desc")
+    check(url.queryParameter("genres_mode") == "or" && url.queryParameter("theme_mode") == "or")
+    val byTheme = source.getFilterList()
+    byTheme.tag("Themes", "Magic", true)
+    source.getSearchManga(1, "Different result", byTheme)
+    check(playback.requests.size == before + 2)
+    check(playback.requests.last().first.toHttpUrl().queryParameter("genres_ex") == "268946")
+    val clean = source.getFilterList()
+    check(clean.filterIsInstance<Tags>().all { tags -> tags.state.all { it.isIgnored() } })
+    val shared = "$SITE/browse?languages=fr&authors=340648&authors=340653&theme_ids=268946&genres_ex=530" +
+        "&demographics=268918&keyword=A+%26+B&content_rating=safe&sort=title%3Aasc&page=6&tracking=42#ignored"
+    source.getSearchManga(2, shared, FilterList())
+    val imported = playback.requests.last().first.toHttpUrl()
+    check(imported.queryParameter("languages") == "en" && imported.queryParameter("authors") == "340648,340653")
+    check(imported.queryParameter("keyword") == "A & B" && imported.queryParameter("page") == "2")
+    check(imported.queryParameter("content_rating") == "safe" && imported.queryParameter("theme_ids") == "268946")
+    check(imported.fragment == null && "tracking" !in imported.queryParameterNames)
+    source.getSearchManga(1, "$SITE/browse?artists=306613", FilterList())
+    check(playback.requests.last().first.toHttpUrl().queryParameter("content_rating") == ALL_RATINGS)
+    val after = playback.requests.size
+    for (bad in listOf("year_from=2025&year_to=2024", "year_to=10000", "min_chap=4&max_chap=2",
+        "genres_in=abcd", "theme_ids=1,0x", "content_rating=unknown", "keyword=A&keyword=B")) {
+        rejects { source.getSearchManga(1, "$SITE/browse?$bad", FilterList()) }
+    }
+    for (other in listOf("//other.invalid/book", "ftp://example.invalid/", "https://comix.li/browse?genres_in=1")) {
+        check(source.getSearchManga(1, other, FilterList()).mangas.isEmpty())
+    }
+    check(playback.requests.size == after)
+    println("Passed MangaFire grouped filters, exclusions, creator links and forced source language.")
+}
+
 private suspend fun checkQueues() = coroutineScope {
     val before = WebView.visited.size
     val opened = WebView.destroyed
@@ -95,6 +164,7 @@ private suspend fun checkQueues() = coroutineScope {
     val search = start("catalog", "/browse?keyword=example")
     val reader = start("reader", "$path/chapter/abc0")
     check(WebView.visited.drop(before) == listOf("$SITE$path", "$SITE/browse?keyword=example", "$SITE$path/chapter/abc0"))
+    check(WebView.imageLoading.drop(before) == listOf(false, false, true))
     second.cancelAndJoin()
     listOf(first, search, reader).forEach { it.cancelAndJoin() }
     check(WebView.destroyed == opened + 3)
@@ -159,6 +229,128 @@ private suspend fun checkMigrationSearch() {
     check(searchTitle("A [Manhwa] Story") == "A [Manhwa] Story")
     check(searchTitle("A Story (Uncensored) [R-18]") == "A Story")
     check(searchTitle(" [18+] ") == "[18+]")
+    for (title in listOf("A Story (The Official Guide)", "A Story [The Fan]", "A Story (Uncensored 이야기)",
+        "(Adult Swim) A Story", "A (Official) Story", "A Story (Official 2022)", "A Story (10th Edition)")) {
+        check(searchTitle(title) == title && mergeNormalizedTitle(title) == title && editionLabels(title).isEmpty())
+    }
+    for (title in listOf("[18+]A Story(R-19)", "A Story (Official, Uncensored)", "[R 18] A Story [Mature]",
+        "A Story [18 +] (Uncensored Fan Edition)", "[Manhwa] A Story (Official Translation)")) {
+        check(searchTitle(title) == "A Story") { "Unrecognized search label in $title" }
+    }
+    check(exactMergeKey("A Story (Official)") == exactMergeKey("A Story (Uncensored Fan Edition)"))
+    check(exactMergeKey("A Story (Official Release)") != exactMergeKey("A Story"))
+    check(exactMergeKey("A Story") != exactMergeKey("A Story!"))
+    check(searchTitle("[18+] A Story (A Fan) (Official)") == "A Story (A Fan)")
+    check(editionLabels("A Story (Official/Uncensored)") == setOf("official", "uncensored"))
+}
+
+private suspend fun checkRefreshGuards() {
+    val hits = mutableListOf<Boolean>()
+    var changed = false
+    var changedSlug = false
+    var returned = path
+    var missing = false
+    var date = "3 hours ago"
+    val old = (0 until 105).toList()
+    // A release beyond the 80 links known to the WebView moved to the
+    // front. Another was removed, so a simple URL deduplication is unsafe.
+    val new = listOf(95) + old.filterNot { it == 95 || it == 43 }
+    val source = MangaFire(Edition.EN, Browser { _, options ->
+        val fast = options.has("previous")
+        hits += fast
+        val info = JSONObject().put("url", returned).put("title", "Example")
+        val response = JSONObject().put("info", info)
+        if (options.optBoolean("chapters")) {
+            val selected = when {
+                missing -> emptyList()
+                fast && changed -> new.take(21)
+                changed -> new
+                else -> old
+            }
+            val rows = JSONArray()
+            for (id in selected) {
+                val base = if (changedSlug && id == 95) "/title/ab12-renamed" else path
+                rows.put(JSONObject().put("url", "$base/chapter/x$id")
+                    .put("number", "Ch. " + (110 - id)).put("date", date))
+            }
+            response.put("chapters", rows).put("resume", if (fast && changed && !missing) 20 else 0)
+        }
+        response
+    })
+    val manga = SManga.create().apply { url = path; title = "Example" }
+    val history = source.getMangaUpdate(manga, emptyList(), true, true).chapters
+    check(history.size == 105 && hits == listOf(false))
+    changed = true
+    date = "4 hours ago"
+    val reordered = source.getMangaUpdate(manga, history, true, true)
+    check(hits == listOf(false, true, false))
+    check(reordered.chapters.map { it.url } == new.map { "$path/chapter/x$it" })
+    check(reordered.chapters.first().date_upload == history[95].date_upload)
+    check(history.map { it.url } == old.map { "$path/chapter/x$it" })
+    changedSlug = true
+    val movedAndRenamed = source.getMangaUpdate(manga, history, true, true)
+    check(hits.takeLast(2) == listOf(true, false)) { "An older, renamed chapter was mistaken for a new one" }
+    check(movedAndRenamed.chapters.map { it.url } == reordered.chapters.map { it.url })
+    check(source.getChapterUrl(movedAndRenamed.chapters.first()) == "$SITE/title/ab12-renamed/chapter/x95")
+    missing = true
+    rejects { source.getMangaUpdate(manga, history, false, true) }
+    check(source.getMangaUpdate(manga, emptyList(), true, true).chapters.isEmpty())
+    returned = "/title/wrong-example"
+    rejects { source.getMangaUpdate(manga, history, false, true) }
+    rejects { source.getMangaUpdate(manga, history, true, false) }
+    rejects { source.getSearchManga(1, SITE + path, FilterList()) }
+    returned = "/title/ab12-renamed"
+    val renamed = source.getMangaUpdate(manga, history, true, false)
+    check(renamed.manga.url == manga.url && renamed.chapters === history)
+}
+
+private suspend fun checkRenamedManga() {
+    var canonical = path
+    var incremental = false
+    val requests = mutableListOf<String>()
+    val source = MangaFire(Edition.EN, Browser { url, options ->
+        requests.add(url)
+        if (options.getString("action") == "reader") {
+            check(SITE + options.getString("path") == url)
+            return@Browser JSONObject().put("pages", JSONArray().put(pageBase + "1.webp"))
+        }
+        val payload = JSONObject().put("info", JSONObject().put("title", "Named").put("url", canonical))
+        if (options.optBoolean("chapters")) {
+            val rows = JSONArray()
+            for (n in 0 until if (incremental) 20 else 44) {
+                val chapter = "$canonical/chapter/reader$n"
+                if (incremental) check(options.getJSONArray("previous").getString(n) == chapter)
+                // Two releases of every number, identified by their links.
+                rows.put(JSONObject().put("url", chapter).put("number", "Ch. " + (22 - n / 2))
+                    .put("official", n % 2 == 0).put("date", "2 hours ago"))
+            }
+            payload.put("chapters", rows).put("resume", if (incremental) 20 else 0)
+        }
+        payload
+    })
+    val manga = SManga.create().apply { url = path + COVER_VARIANT; title = "Named" }
+    val first = source.getMangaUpdate(manga, emptyList(), true, true)
+    val ids = first.chapters.map { it.url }
+    canonical = "/title/ab12-renamed"
+    val updated = source.getMangaUpdate(first.manga, first.chapters, true, true)
+    check(updated.manga.url == manga.url && updated.chapters.map { it.url } == ids) { "A slug change replaced the saved release URLs" }
+    check(first.chapters.map { it.url } == ids && source.getMangaUrl(first.manga) == SITE + path)
+    check(source.getMangaUrl(updated.manga) == SITE + canonical)
+    check(updated.chapters.map { it.date_upload } == first.chapters.map { it.date_upload })
+    check(updated.chapters.take(2).map { it.scanlator } == listOf("official", "unofficial"))
+    check(source.getChapterUrl(updated.chapters.last()) == "$SITE$canonical/chapter/reader43")
+    source.getPageList(updated.chapters[17])
+    check(requests.last() == "$SITE$canonical/chapter/reader17")
+    incremental = true
+    val fast = source.getMangaUpdate(updated.manga, updated.chapters, false, true)
+    check(requests.last() == SITE + canonical && fast.chapters.map { it.url } == ids)
+    check(source.getChapterUrl(fast.chapters[1]) == "$SITE$canonical/chapter/reader1")
+    incremental = false
+    canonical = path
+    val original = source.getMangaUpdate(updated.manga, fast.chapters, true, true)
+    check(original.chapters.map { it.url } == ids && original.manga.url == manga.url)
+    check(source.getMangaUrl(original.manga) == SITE + path && source.getChapterUrl(original.chapters.first()) == SITE + ids.first())
+    println("Passed renamed series, stable release identities, separate editions and live reader addresses.")
 }
 
 private suspend fun checkSettings(app: Application, factory: SourceFactory) {
@@ -171,11 +363,11 @@ private suspend fun checkSettings(app: Application, factory: SourceFactory) {
         return screen
     }
     val controls = screen(source).preferences.associateBy { it.key }
-    check(controls.size == 7 && controls.values.all { it.isVisible && it.title.isNotBlank() && it.summary.isNotBlank() })
+    check(controls.size == 8 && controls.values.all { it.isVisible && it.title.isNotBlank() && it.summary.isNotBlank() })
     val rating = controls.getValue("content_rating") as ListPreference
     check(rating.entries.size == 7 && rating.entryValues.size == rating.entries.size)
     check(rating.currentValue == ALL_RATINGS)
-    check(controls.values.filterIsInstance<SwitchPreferenceCompat>().size == 6)
+    check(controls.values.filterIsInstance<SwitchPreferenceCompat>().size == 7)
     fun change(key: String, value: Any) {
         val pref = controls.getValue(key)
         check(pref.callChangeListener(value))
@@ -187,6 +379,7 @@ private suspend fun checkSettings(app: Application, factory: SourceFactory) {
     check(controls.getValue("prefer_volumes").currentValue == false)
     check(controls.getValue("fast_refresh").currentValue == true)
     check(controls.getValue("targeted_search").currentValue == true)
+    check(controls.getValue("show_aliases").currentValue == false)
     change("content_rating", "pornographic")
     val reloaded = factory.createSources()
     check(reloaded.all { it is ConfigurableSource })
@@ -215,6 +408,11 @@ private suspend fun checkSettings(app: Application, factory: SourceFactory) {
     check(playback.requests.size == count + 1)
     change("targeted_search", true)
     val manga = SManga.create().apply { url = path; title = "Example" }
+    change("show_aliases", true)
+    source.getMangaUpdate(manga, emptyList(), true, false)
+    check(playback.requests.last().second.optBoolean("showAliases"))
+    check(!screen(french).preferences.single { it.key == "show_aliases" }.currentValue.equals(true))
+    change("show_aliases", false)
     val first = source.getMangaUpdate(manga, emptyList(), true, true)
     check(!playback.requests.last().second.getBoolean("mergeDuplicates"))
     change("merge_duplicates", true)
@@ -245,6 +443,7 @@ private suspend fun checkTitleMerge(app: Application) {
         .put("cover", cover)
     val uncensored = JSONObject().put("title", "Example (Official Uncensored)").put("url", "/title/ab12-uncensored")
         .put("cover", cover)
+    var partial = false
     val browser = Browser { url, options ->
         check(options.getString("flag") == "gb" && options.getString("language") == "English")
         when (options.getString("action")) {
@@ -256,7 +455,8 @@ private suspend fun checkTitleMerge(app: Application) {
                         .put("number", "1").put("date", "Jan 1, 2025").put("official", true))
                     .put(JSONObject().put("url", info.getString("url") + "/chapter/two")
                         .put("number", "2").put("date", "Jan 2, 2025").put("official", false))
-                JSONObject().put("info", info).put("chapters", chapters).put("resume", 0)
+                JSONObject().put("info", info).put("chapters", if (partial && info === official) JSONArray() else chapters)
+                    .put("resume", 0)
             }
             else -> error("Unexpected action")
         }
@@ -270,6 +470,16 @@ private suspend fun checkTitleMerge(app: Application) {
     check(update.chapters.size == 4)
     check(update.chapters.any { it.scanlator == "official" })
     check(update.chapters.any { it.scanlator == "official · uncensored" })
+    partial = true
+    rejects { source.getMangaUpdate(found.mangas.single(), update.chapters, true, true) }
+    for ((one, two) in listOf("Example" to "Example", "Example" to "Example! (Official)",
+        "Example" to "Example (The Official Guide)", "Example" to "Example (Official Release)")) {
+        official.put("title", one)
+        uncensored.put("title", two)
+        val separate = source.getSearchManga(1, "Example", FilterList())
+        check(separate.mangas.size == 2 && separate.mangas.none { it.url.startsWith("merged:") })
+    }
+    app.getSharedPreferences(source.getPreferenceKey(), 0).edit().putBoolean("merge_title_variants", false).apply()
 }
 
 fun main(args: Array<String>) = runBlocking {
@@ -327,13 +537,19 @@ fun main(args: Array<String>) = runBlocking {
     println("Passed simulated WebView creation, polling, error, cancellation, recovery and cleanup.")
     check(pollDelay(1, 0) == 35L && pollDelay(45, 50) == 45L && pollDelay(45, 5100) == 400L)
     checkQueues()
+    checkConcurrentSearch(english as HttpSource, path)
     println("Passed simultaneous reading, chapter refresh, bounded search concurrency and queued cancellation.")
+    checkMangaFireBrowser(english)
+    println("Passed signed MangaFire WebView integration, delayed navigation, language, redirects and saved history.")
     checkMigrationSearch()
     println("Passed bulk-search defaults, ranking, edition tags, targeted fallback and safe-filter isolation.")
     checkSettings(app, factory)
-    println("Passed six host settings, preference save/reload, per-language isolation and chapter history invalidation.")
+    println("Passed eight host settings, preference save/reload, per-language isolation and chapter history invalidation.")
     checkTitleMerge(app)
     println("Passed MangaFire title-variant merging with selectable edition labels.")
+    checkRefreshGuards()
+    checkRenamedManga()
+    println("Passed reordered history fallback, relative dates, saved release protection and series identity checks.")
 
     val playback = Playback()
     val source: HttpSource = MangaFire(Edition.EN, playback)
@@ -345,7 +561,7 @@ fun main(args: Array<String>) = runBlocking {
     check(latest.queryParameter("languages") == "en" && latest.queryParameter("page") == "2")
     check(latest.queryParameter("content_rating") == ALL_RATINGS && latest.queryParameter("sort") == null)
     val filters = source.getFilterList()
-    filters.filterIsInstance<Genre>().single().state = 1
+    filters.tag("Genres", "Action")
     source.getSearchManga(1, "T + A & 日本語?", filters)
     val url = playback.requests.last().first.toHttpUrl()
     check(url.queryParameter("keyword") == "T + A & 日本語?")
@@ -353,9 +569,9 @@ fun main(args: Array<String>) = runBlocking {
     check(url.queryParameter("content_rating") == "safe,suggestive,erotica,pornographic")
     val richFilters = source.getFilterList()
     richFilters.filterIsInstance<ContentRating>().single().state = 5
-    richFilters.filterIsInstance<Genre>().single().state = 2
-    richFilters.filterIsInstance<MangaType>().single().state = 2
-    richFilters.filterIsInstance<ReleaseStatus>().single().state = 1
+    richFilters.tag("Genres", "Adult")
+    richFilters.choose("Types", "Manhwa")
+    richFilters.choose("Status", "Releasing")
     richFilters.filterIsInstance<YearFrom>().single().state = "2020"
     richFilters.filterIsInstance<YearTo>().single().state = "2024"
     richFilters.filterIsInstance<MinChapters>().single().state = "10"
@@ -370,6 +586,26 @@ fun main(args: Array<String>) = runBlocking {
     check(richUrl.queryParameter("year_from") == "2020" && richUrl.queryParameter("year_to") == "2024")
     check(richUrl.queryParameter("min_chap") == "10" && richUrl.queryParameter("max_chap") == "100")
     check(richUrl.queryParameter("sort") == "year:desc")
+    richFilters.filterIsInstance<Order>().single().state = 2
+    source.getSearchManga(1, "Example", richFilters)
+    check(playback.requests.last().first.toHttpUrl().queryParameter("sort") == null)
+    val beforeInvalid = playback.requests.size
+    for (years in listOf("0", "10000", "2025", "invalid")) {
+        richFilters.filterIsInstance<YearFrom>().single().state = years
+        rejects { source.getSearchManga(1, "Example", richFilters) }
+    }
+    richFilters.filterIsInstance<YearFrom>().single().state = "2021"
+    for (value in listOf("-1", "101", "1.5", "2147483648")) {
+        richFilters.filterIsInstance<MinChapters>().single().state = value
+        rejects { source.getSearchManga(1, "Example", richFilters) }
+    }
+    for (bad in listOf("https://mangafire.to.evil.invalid/title/a?private=1", "http://mangafire.to$path",
+        "https://mangafire.to@evil.invalid$path", "https://mangafire.to/title/a-%2Fwrong",
+        "https://mangafire.to/other/../title/ab12-example", "https://mangafire.to/browse?unknown=1")) {
+        check(source.getSearchManga(1, bad, FilterList()).mangas.isEmpty())
+    }
+    check(playback.requests.size == beforeInvalid)
+    advancedSearch(source, playback)
     val direct = source.getSearchManga(1, "$SITE$path/chapter/abc0?x=3#page", FilterList())
     val manga = direct.mangas.single()
     check(!direct.hasNextPage && manga.initialized && manga.url == "$path?mf_cover=1.6.13")
@@ -417,18 +653,28 @@ fun main(args: Array<String>) = runBlocking {
 
     val pages = source.getPageList(first)
     check(pages.size == 97 && pages.indices.all { pages[it].index == it && pages[it].imageUrl == "$pageBase${it + 1}.webp" })
-    val method = source.javaClass.getDeclaredMethod("imageRequest", Page::class.java).apply { isAccessible = true }
+    check(source.javaClass.declaredMethods.none { it.name == "imageRequest" })
+    check(source.client.interceptors.isEmpty() && source.client.networkInterceptors.isEmpty())
+    val method = HttpSource::class.java.getDeclaredMethod("imageRequest", Page::class.java).apply { isAccessible = true }
     val request = method.invoke(source, pages.last()) as Request
+    check(request.headers == source.headers && request.method == "GET")
     check(request.header("Referer") == "$SITE/" && request.url.toString() == "${pageBase}97.webp")
     println("Passed ordered, zero-based pages and image request headers.")
 
     val now = 1767225600000L // 2026-01-01 UTC
-    check(parseDate("Yesterday", now) == now - 86400000L)
-    check(parseDate("10 min ago", now) == now - 600000L)
-    check(parseDate("2 hr ago", now) == now - 7200000L)
-    check(parseDate("Dec 31", now) == now - 86400000L)
-    check(parseDate("Dec 31, 2025", now) == now - 86400000L)
-    check(parseDate("unknown", now) == 0L)
+    val dates = ChapterDates(now)
+    fun date(label: String) = dates.read(label, "example")
+    check(date("Yesterday") == now - 86400000L)
+    check(date("10 min ago") == now - 600000L)
+    check(date("2 hr ago") == now - 7200000L)
+    check(date("2h ago") == now - 7200000L)
+    check(date("Dec 31") == now - 86400000L)
+    check(date("Dec 31, 2025") == now - 86400000L)
+    check(date("December 31, 2025") == now - 86400000L)
+    check(date("2025-12-31T12:34:56Z") == now - 86400000L)
+    check(date("unknown") == 0L)
+    check(date("Feb 29") == 0L)
+    check(ChapterDates(1709251200000L).read("Feb 29", "test") == 1709164800000L)
     val example = JSONObject().put("state", "done").put("name", "星 → 音")
     for (message in listOf(example.toString(), JSONObject.quote(example.toString()))) {
         check(readResult(message)?.getString("name") == "星 → 音")
@@ -436,7 +682,16 @@ fun main(args: Array<String>) = runBlocking {
     check(readResult("null") == null)
     check(seriesPath("https://mangafire.to.example/title/x") == null)
     check(seriesPath("https://mangafire.to@evil.invalid/title/x") == null)
-    for (bad in listOf("file:///data", "https://mfcdn.nl.evil.invalid/a", "https://127.0.0.1/x", "http://s.mfcdn.nl/p")) {
+    for (segment in listOf(".", "..", "%2e", "%2E", "%5c", "%5C", "%2f", "%2F", "|", "\\", "\t", "\u0000", " ")) {
+        check(unsafePath("/a/$segment") && unsafePath("/a/$segment/"))
+        check(seriesPath("$SITE/title/a-$segment/../title/x") == null)
+        check(seriesPath("$SITE/title/x?q=$segment") == "/title/x")
+    }
+    for (ok in listOf("/a/%", "/a/%2", "/a/.one", "/a/..two", "/a/.../", "/a/3.5/", "/a/%C3%A9/")) {
+        check(!unsafePath(ok))
+    }
+    for (bad in listOf("file:///data", "https://mfcdn.nl.evil.invalid/a", "https://127.0.0.1/x", "http://s.mfcdn.nl/p",
+        "https://mangafire.to/?mf_cover=1.6.13", "https://mfcdn.nl/", "https://mfcdn.nl/placeholder.jpg")) {
         check(assetUrl(bad) == null)
     }
     playback.invalidImage = true

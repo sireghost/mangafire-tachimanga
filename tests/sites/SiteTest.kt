@@ -22,6 +22,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.tachiyomi.ChildFirstClassLoader
 import org.tachiyomi.ChildFirstClassLoader2
+import test.host.checkConcurrentSearch
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.addSingleton
 import java.io.File
@@ -152,7 +153,8 @@ private suspend fun testSite(slug: String, spec: JSONObject, app: Application) {
         val example = source.image(Page(0, "", imageUrl))
         check(example.method == "GET" && example.url.toString() == imageUrl && example.headers == source.headers)
         val parser = Class.forName("$pkg.EmbeddedKt", true, loader).getField("PARSER").get(null) as String
-        val expected = File("web/ReaderCore.js").readText() + "\n" + File("web/${spec.getString("parser")}.js").readText()
+        val window = if (slug == "comixweb") File("web/PageWindow.js").readText() + "\n" else ""
+        val expected = File("web/ReaderCore.js").readText() + "\n" + window + File("web/${spec.getString("parser")}.js").readText()
         check(parser == expected) { "Rebuild $slug, the embedded parser is out of date." }
         File("build/tests/$slug-parser.js").writeText(parser)
         val screen = PreferenceScreen(app)
@@ -173,6 +175,7 @@ private suspend fun testSite(slug: String, spec: JSONObject, app: Application) {
             else -> error("Unknown source $slug")
         }
         simulatedBrowser(source, slug)
+        checkConcurrentSearch(source, "/${spec.getString("series")}/example/")
         check(WebView.visited.size == WebView.destroyed)
         println("Passed $slug with all three loaders, WebView polling, errors, cancellation, recovery and cleanup.")
     }

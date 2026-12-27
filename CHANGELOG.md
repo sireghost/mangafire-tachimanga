@@ -1,5 +1,44 @@
 # Changelog
 
+## Store update · 27 December 2026
+
+- Share identical requests while they are loading and keep separate results for each caller. Different filters and ratings stay independent.
+- Preserve known dates for releases that still display relative upload times. Keep all distinct chapter links by default.
+
+### MangaFire Web 1.6.14
+
+- Include or exclude genres, themes, formats and demographics. Select multiple types and statuses, or paste a filtered Browse or creator link.
+- Add an optional **Include alternative titles** setting per language. Preserve parenthetical subtitles and use stricter matching for optional title grouping.
+- Load fewer images while searching and use Tachimanga’s built-in reader image requests. Follow the reader’s visible page range and restore the starting page when possible.
+- Wait for the requested catalog page and language. Collect all chapter types, check incomplete or reordered lists and retain progress links when a series slug changes.
+
+### MangaDistrict Web 1.6.19
+
+- Keep each edition separate and add **Official uncensored**, **Fan uncensored** and **Unofficial** to preferred edition choices.
+- Fix the All ratings migration retry when the app supplies a populated filter list. Keep the other filters and respect explicit sorting.
+- Accept pasted search links, optionally show alternative titles and preserve higher-resolution versions of the same cover.
+- Reduce work while parsing long lists, handle nested volume links and check for partial chapters.
+
+### MangaDistrict Merge 1.6.5
+
+- Check the exact title, author and compatible artist credits for every candidate. Keep literal subtitles, conflicting credits and incomplete candidates separate.
+- Keep a stable library address when results change order. Preserve existing addresses and distinguish repeated labels in **Scanlators**.
+- Reuse verified chapter lists for one immediate first open in direct mode. Recheck all contributing series on a saved-list refresh.
+- Include the MangaDistrict migration, preferred edition, cover, filter link and alternative title improvements. MangaDistrict Web remains a separate source.
+
+### Comix Web 1.6.6
+
+- Add five tag filters and an optional **Label uncredited releases** setting for selecting **Unknown Group** in Scanlators.
+- Distinguish finished publications with missing chapters and show availability when Comix lists it.
+- Read all groups when possible and try to restore the previous group afterwards. Check for active searches, changes of sort order and incomplete lists.
+- Keep existing library addresses after verified site renames. Improve cover selection and visit fewer reader positions when nearby pages are already loaded.
+
+### ToonGod Web 1.6.6
+
+- Paste filtered ToonGod search and archive links. Keep the chosen filters and rating while Tachimanga controls pagination.
+- Fix targeted migration retries with populated All ratings filters, retain aliases across duplicate cards and preserve literal subtitles.
+- Prefer the requested cover size and wait for late chapter information. Detect missing image slots and incomplete uncounted releases before returning a list.
+
 ## Comix Web 1.6.5, MangaDistrict Web 1.6.18, MangaDistrict Merge 1.6.4 and ToonGod Web 1.6.5
 
 - Prefer a later full-size cover when duplicate catalog cards first expose only a thumbnail.

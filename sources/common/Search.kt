@@ -8,11 +8,9 @@ import androidx.preference.SwitchPreferenceCompat
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.IOException
-import java.text.Normalizer
 import java.util.Locale
 
 internal val ratings = if (IS_COMIX) linkedMapOf(
@@ -25,6 +23,8 @@ internal val ratings = if (IS_COMIX) linkedMapOf(
 
 private val editions = linkedMapOf(
     "Website order" to "", "Official" to "official", "Uncensored" to "uncensored", "Fan edition" to "fan",
+    "Official uncensored" to "official+uncensored", "Fan uncensored" to "fan+uncensored",
+    "Unofficial" to "unofficial",
 )
 
 internal class Options(id: Long) {
@@ -35,8 +35,9 @@ internal class Options(id: Long) {
     val merge: Boolean get() = IS_COMIX && saved.getBoolean("merge", false)
     val preferOfficial: Boolean get() = saved.getBoolean("prefer_official", false)
     val fast: Boolean get() = IS_COMIX && saved.getBoolean("fast", true)
+    val labelUnknown: Boolean get() = IS_COMIX && saved.getBoolean("label_unknown", false)
     val fullCovers: Boolean get() = saved.getBoolean("full_covers", true)
-    val showAliases: Boolean get() = SERIES != "series" && saved.getBoolean("show_aliases", false)
+    val showAliases: Boolean get() = saved.getBoolean("show_aliases", false)
     val mergeTitles: Boolean get() = MERGE_TITLES && saved.getBoolean("merge_titles", true)
     val webView: Boolean get() = saved.getBoolean("web_view", false)
     val edition: String get() = if (SERIES == "series") saved.getString("edition", null)
@@ -69,6 +70,7 @@ internal class Options(id: Long) {
             toggle("merge", "Merge duplicate chapters", "Keep one release per numbered chapter. Refresh the list after changing this.", false)
             toggle("prefer_official", "Prefer official releases", "When merging, prioritize releases marked official by the site.", false)
             toggle("fast", "Fast chapter refresh", "Reuse matching releases for up to 24 hours. Merging always checks every page.", true)
+            toggle("label_unknown", "Label uncredited releases", "Show Unknown Group in Scanlators for releases with no group credit. Refresh the list after changing this.", false)
         }
         toggle("rank", "Exact matches first", "Prioritize matching titles and ignore common edition tags during migration.", true)
         if (SERIES == "series") {
@@ -80,70 +82,15 @@ internal class Options(id: Long) {
         } else {
             toggle("full_covers", "Full-size covers", "Prefer the original cover where available. Turn off to reduce image traffic.", true)
         }
-        if (SERIES != "series") {
-            toggle("show_aliases", "Include alternative titles", "Show alternative names below the synopsis after refreshing a title.", false)
-        }
+        toggle("show_aliases", "Include alternative titles", "Show alternative names below the synopsis after refreshing a title.", false)
     }
 }
 
-private val bracketTag = Regex("""(?i)(?:\[([^\[\]]{1,96})\]|\(([^()]{1,96})\))""")
-private val editionMarker = Regex(
-    """(?i)(?:18\s*\+|19\s*\+|r-?1[89]\+?|\b(?:adult|mature|nsfw|uncensored|""" +
-        """unofficial|official|fan(?:\s+edition)?|manhwa|webtoon)\b)""",
-)
-private val unofficialMarker = Regex("""(?i)\bunofficial\b""")
-private val officialMarker = Regex("""(?i)\bofficial\b""")
-private val fanMarker = Regex("""(?i)\bfan(?:\s+edition)?\b""")
-private val uncensoredMarker = Regex("""(?i)\buncensored\b""")
-private val whitespace = Regex("""[\s\p{Z}\u200B]+""")
-private val punctuation = Regex("""[^\p{L}\p{M}\p{N}]+""")
-internal fun normalizedTitle(value: String): String {
-    val term = value.replace(whitespace, " ").trim()
-    val withoutEdition = term.replace(bracketTag) { match ->
-        val content = match.groupValues[1].ifBlank { match.groupValues[2] }
-        if (editionMarker.containsMatchIn(content)) " " else match.value
-    }
-    return withoutEdition.replace(whitespace, " ").trim().ifEmpty { term }
+private val missingCredits = setOf("n/a", "n.a.", "unknown", "none", "tba", "anonymous", "not available")
+internal fun creditKey(value: String?): String {
+    val key = canonical(value.orEmpty())
+    return if (key in missingCredits || key.none { it.isLetterOrDigit() }) "" else key
 }
-internal fun matchKey(value: String) = Normalizer.normalize(normalizedTitle(value), Normalizer.Form.NFKC)
-    .lowercase(Locale.ROOT).replace(punctuation, "")
-
-private val mergeEditionTag = setOf(
-    "18+", "19+", "r18", "r18+", "r 18", "r 18+",
-    "official", "lezhin official", "uncensored", "lezhin uncensored", "unofficial",
-    "fan", "fan edition", "official uncensored", "uncensored official",
-    "unofficial uncensored", "uncensored unofficial", "uncensored fan",
-    "uncensored fan edition", "fan uncensored", "fan uncensored edition",
-    "official fan", "official fan edition",
-)
-
-private fun isMergeEditionTag(value: String): Boolean = value.lowercase(Locale.ROOT)
-    .replace(Regex("[^a-z0-9+]+"), " ").trim() in mergeEditionTag
-
-/** Remove only explicit edition tags for merging. Other parenthesized text is title data. */
-internal fun mergeNormalizedTitle(value: String): String {
-    val term = value.replace(whitespace, " ").trim()
-    return term.replace(bracketTag) { match ->
-        val content = match.groupValues[1].ifBlank { match.groupValues[2] }
-        if (isMergeEditionTag(content)) " " else match.value
-    }.replace(whitespace, " ").trim().ifEmpty { term }
-}
-
-/** Exact merge key. Keep punctuation so similarly worded titles cannot collide. */
-internal fun exactMergeKey(value: String) = Normalizer.normalize(mergeNormalizedTitle(value), Normalizer.Form.NFKC)
-    .lowercase(Locale.ROOT).replace(whitespace, " ").trim()
-
-private val variantPunctuation = Regex("[^\\p{L}\\p{M}\\p{N}]+")
-private fun singularToken(token: String): String = when {
-    token.length > 4 && token.endsWith("ies") -> token.dropLast(3) + "y"
-    token.length > 4 && token.endsWith("s") -> token.dropLast(1)
-    else -> token
-}
-
-internal fun variantKey(value: String): String = Normalizer.normalize(normalizedTitle(value), Normalizer.Form.NFKC)
-    .lowercase(Locale.ROOT).replace("'s", "").replace("’s", "").replace('’', ' ')
-    .split(variantPunctuation).map(::singularToken).filter { it.isNotBlank() && it != "the" }
-    .joinToString(" ")
 
 // ToonGod indexes typographic and straight apostrophes separately. Don't
 // rewrite quotation marks that are not part of a word.
@@ -155,17 +102,6 @@ internal fun alternateApostrophes(term: String): String? {
 
 // Only an explicit edition label inside brackets is authoritative. Words in
 // the actual title and the absence of a group say nothing about translation.
-internal fun editionLabels(title: String): Set<String> {
-    val labels = linkedSetOf<String>()
-    for (tag in bracketTag.findAll(title).map { it.groupValues[1].ifBlank { it.groupValues[2] }.lowercase(Locale.ROOT) }) {
-        if (unofficialMarker.containsMatchIn(tag)) labels.add("unofficial")
-        else if (officialMarker.containsMatchIn(tag)) labels.add("official")
-        if (fanMarker.containsMatchIn(tag)) labels.add("fan")
-        if (uncensoredMarker.containsMatchIn(tag)) labels.add("uncensored")
-    }
-    return labels
-}
-
 internal fun editionLabel(title: String): String? {
     return when ((editionLabels(title) - "uncensored").singleOrNull()) {
         "official" -> "Official edition"
@@ -177,13 +113,14 @@ internal fun editionLabel(title: String): String? {
 
 /** A stable label for a source series when several edition pages are merged. */
 internal fun mergedEditionLabel(title: String, path: String): String {
-    val labels = editionLabels(title).toMutableSet()
+    var labels = editionLabels(title, strict = true)
     if (labels.isEmpty()) {
-        val slug = path.substringAfter("/$SERIES/").substringBefore('/').lowercase(Locale.ROOT)
-        if ("uncensored" in slug) labels.add("uncensored")
-        if ("unofficial" in slug) labels.add("unofficial")
-        else if ("official" in slug) labels.add("official")
-        if ("fan" in slug) labels.add("fan")
+        // A missing label may still be explicit in the URL. Only accept an
+        // additional suffix, never part of a word or the work's own name.
+        val slug = canonical(path.substringAfter("/$SERIES/").substringBefore('/')).replace(tagSeparators, " ")
+        val name = canonical(title).replace(punctuation, " ").trim()
+        val suffix = slug.removePrefix("$name ")
+        if (suffix != slug && suffix in mergeEditionTag) labels = editionLabels("($suffix)")
     }
     return when {
         "official" in labels && "uncensored" in labels -> "Official · Uncensored"
@@ -201,7 +138,8 @@ internal fun mergedEditionLabel(title: String, path: String): String {
 internal fun editionScanlator(group: String?, edition: String): String? {
     val scanlator = group?.trim().orEmpty()
     if (scanlator.isBlank()) return edition
-    if (scanlator.equals(edition, true)) return edition
+    if (edition.split(" · ").any { scanlator.equals(it, true) } || scanlator.equals(edition, true)) return edition
+    if (scanlator.startsWith("$edition · ", true)) return scanlator
     return "$edition · $scanlator"
 }
 
@@ -251,21 +189,6 @@ private val orders = if (IS_COMIX) linkedMapOf(
     else linkedMapOf("Default" to "", "Latest" to "latest", "A–Z" to "alphabet", "Highest rated" to "rating",
         "Trending" to "trending", "Most views" to "views", "Recently added" to "new-manga")
 
-internal class Choice(label: String, private val options: Map<String, String>, initial: String = "") :
-    Filter.Select<String>(label, options.keys.toTypedArray()) {
-    init { state = options.values.indexOf(initial).coerceAtLeast(0) }
-    fun value(): String? = options.values.elementAtOrNull(state)
-}
-internal class Field(label: String) : Filter.Text(label)
-internal class Option(label: String, val value: String) : Filter.CheckBox(label)
-internal class Multiple(label: String, choices: Map<String, String>) :
-    Filter.Group<Option>(label, choices.map { Option(it.key, it.value) }) {
-    fun selected(): List<String> = state.filter { it.state }.map { it.value }
-}
-internal class Tag(label: String, val value: String) : Filter.TriState(label)
-internal class Tags(label: String, choices: Map<String, String>) :
-    Filter.Group<Tag>(label, choices.map { Tag(it.key, it.value) })
-
 internal fun filters(rating: String): FilterList {
     val list = mutableListOf<Filter<*>>(Choice("Content rating", ratings, rating), Choice("Sort by", orders))
     if (IS_COMIX) list.addAll(listOf(
@@ -283,6 +206,8 @@ internal fun filters(rating: String): FilterList {
             "Modern Era" to "98965", "Nobility/Aristocracy" to "98876", "Politics" to "98903",
             "Quirky Character/s" to "98904", "Regression" to "98878", "Strong Female Lead" to "98881",
             "Time Rewind" to "98882", "Tragic Past" to "98883", "Webtoon/Webcomic" to "98884",
+            "High School Student/s" to "98961", "Love Triangle/s" to "98981", "Young Male Lead" to "99099",
+            "Rivalry" to "99185", "Abusive Mother" to "99232",
         )),
         Choice("Match genres, formats and tags", linkedMapOf("All selected" to "", "Any selected" to "or")),
         Multiple("Demographic", linkedMapOf("Josei" to "3", "Seinen" to "4", "Shoujo" to "1", "Shounen" to "2")),
@@ -295,41 +220,7 @@ internal fun filters(rating: String): FilterList {
     return FilterList(*list.toTypedArray())
 }
 
-// Comix credits and tags link to filtered catalogs. Only carry public
-// catalog fields across mirrors. Tachimanga controls pagination.
-private val ids = Regex("""\d{1,12}(?:,\d{1,12})*""")
-private val keys = Regex("""[a-z_]+(?:,[a-z_]+)*""")
-private val sortKey = Regex("""[a-z0-9_]+:(?:asc|desc)""")
-internal fun browseLink(input: String, origin: String, page: Int, rating: String): String? {
-    if (!IS_COMIX || !input.startsWith("https://", true) || input.length > 8192) return null
-    val link = input.toHttpUrlOrNull() ?: return null
-    if (link.port != 443 || link.username.isNotEmpty() || link.password.isNotEmpty() ||
-        "https://${link.host}" !in ORIGINS || link.encodedPath.trimEnd('/') != "/browse") return null
-    val destination = "$origin/browse".toHttpUrl().newBuilder()
-    var selected = 0
-    for (name in link.queryParameterNames) {
-        val value = link.queryParameter(name)?.takeIf(String::isNotBlank) ?: continue
-        val valid = when (name) {
-            "q" -> value.length <= 512
-            "authors", "artists", "demos", "genres_in", "genres_ex" -> ids.matches(value)
-            "types", "statuses" -> keys.matches(value)
-            "content_rating" -> value.split(',').all { it in ratings.values.first().split(',') }
-            "genres_mode" -> value == "or" || value == "and"
-            "min_chap", "max_chap", "year_from", "year_to" -> (value.toIntOrNull() ?: -1) >= 0
-            "sort" -> sortKey.matches(value)
-            else -> continue
-        }
-        if (!valid) throw IOException("Unrecognized Comix filter in this link.")
-        destination.addQueryParameter(name, value)
-        selected++
-    }
-    if (selected == 0) return null
-    if (link.queryParameter("content_rating").isNullOrBlank()) destination.addQueryParameter("content_rating", rating)
-    if (page > 1) destination.addQueryParameter("page", page.toString())
-    return destination.build().toString()
-}
-
-internal fun catalogUrl(origin: String, page: Int, query: String, filters: FilterList, defaultRating: String,
+internal fun catalogUrl(origin: String, page: Int, query: String, filters: FilterList, rating: String,
                         order: String = ""): String {
     require(page > 0 && origin in ORIGINS)
     fun choice(name: String) = filters.filterIsInstance<Choice>().firstOrNull { it.name == name }?.value()
@@ -341,7 +232,6 @@ internal fun catalogUrl(origin: String, page: Int, query: String, filters: Filte
         return raw.toIntOrNull()?.takeIf { it >= 0 && (!name.contains("year", true) || it in 1..9999) }
             ?: throw IOException("Enter a valid number for $name.")
     }
-    val rating = choice("Content rating") ?: defaultRating
     val sort = order.ifEmpty { choice("Sort by").orEmpty() }
     val genre = selected("Genres")
     val status = selected("Status")

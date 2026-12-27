@@ -9,7 +9,8 @@ import java.nio.file.Paths;
 public final class ExportProbe {
     public static void main(String[] args) throws Exception {
         boolean baseline = args.length == 1 && args[0].equals("baseline-1.6.8");
-        String original = Files.readString(Paths.get("web/MangaFire.js"), StandardCharsets.UTF_8);
+        String original = Files.readString(Paths.get("web/PageWindow.js"), StandardCharsets.UTF_8) + "\n" +
+                Files.readString(Paths.get("web/MangaFire.js"), StandardCharsets.UTF_8);
         if (!baseline && !EmbeddedKt.MANGA_FIRE_SCRIPT.equals(original)) throw new AssertionError("Embedded parser mismatch");
         JSONObject options = new JSONObject().put("action", "series").put("chapters", true)
             .put("language", "English").put("flag", "gb");

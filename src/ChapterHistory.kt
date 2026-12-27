@@ -15,12 +15,26 @@ private fun List<SChapter>.stamp(edition: Edition): String {
     return "${edition.code}:$size:$order"
 }
 
+// Most histories use the current slug on every row. The validated parent
+// is already known, so only check the release ID in that common case.
+private fun savedChapter(url: String, path: String, prefix: String): Boolean {
+    if (!url.startsWith(prefix)) return validChapter(url, path)
+    val end = if (url.endsWith('/')) url.lastIndex else url.length
+    if (end <= prefix.length) return false
+    for (i in prefix.length until end) when (url[i]) {
+        in 'a'..'z', in 'A'..'Z', in '0'..'9', '_', '-' -> continue
+        else -> return false
+    }
+    return true
+}
+
 internal fun List<SChapter>.checkedAt(edition: Edition, path: String, now: Long, selection: String = ""): Long? {
     if (size <= 20) return null
     val marker = (last().memo[HISTORY] as? JsonPrimitive)?.content ?: return null
     val checked = marker.substringBefore(':').toLongOrNull() ?: return null
     if (now - checked !in 0 until RESCAN_AFTER || marker.substringAfter(':') != stamp(edition) + selection) return null
-    return checked.takeIf { all { validChapter(it.url, path) } }
+    val prefix = "$path/chapter/"
+    return checked.takeIf { seriesPath(path) == path && all { savedChapter(it.url, path, prefix) } }
 }
 
 internal fun List<SChapter>.markComplete(edition: Edition, checked: Long, selection: String = ""): List<SChapter> {

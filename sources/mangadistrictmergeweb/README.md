@@ -1,22 +1,24 @@
 # MangaDistrict Merge
 
-This is a separate MangaDistrict source for users who want edition pages combined. The existing **MangaDistrict Web** source stays unchanged and keeps every series separate. It also selects the largest available `srcset` cover when the site omits a dedicated full-size cover attribute and upgrades duplicate-card cover selection in WebView.
+Open a single title and choose among matching editions in **Scanlators**. The separate [MangaDistrict Web](../mangadistrictweb/README.md) source keeps every edition on its own page.
 
 [Open MangaDistrict](https://mangadistrict.com/) · [Tachimanga repository](https://github.com/sireghost/mangafire-tachimanga/raw/master/index.pb)
 
 In **Browse → Extensions**, enable **English** and allow mixed-content sources. Install **MangaDistrict Merge** from this store. It has a blue two-page merge icon. You can keep MangaDistrict Web installed beside it.
 
+Search by name to find editions. Paste a filtered search or archive link to reuse the site’s genre, status, creator, year, sort and rating selections. Tachimanga starts on the first page. A link without an explicit rating uses the saved default. A direct series or chapter link opens the individual listing.
+
 ## What is merged
 
-The source is deliberately conservative. It combines results only when all of the following are true. Only complete recognized edition tags are removed from the title. Parenthesized text with extra words remains title data.
+The source checks candidates together on the same results page. It combines them only when all the following checks pass.
 
 - The normalized titles are exactly the same after removing an edition tag such as `(Official)`, `(Uncensored)` or `(Uncensored Fan Edition)`.
-- The series pages provide the same non-empty author.
+- All candidates return complete details and the same author. Missing or placeholder names such as “Unknown” leave the results separate.
 - When both pages provide an artist, the artist values match exactly. A missing artist value does not create a match by itself.
 
-The source does not merge titles solely because they sound similar, share a publisher, or have different alternative names. Parentheses are common in MangaDistrict titles for authors, artists, studios, publishers and years. Those values remain part of the title unless the tag explicitly contains an edition marker.
+The comparison preserves punctuation, literal subtitles, years and names in parentheses. Only complete, recognized tags at the edges are removed. A related name, publisher or alternative title cannot create a merge.
 
-The live catalog currently uses these edition labels most often.
+Common edition labels appear as follows.
 
 | Site label | Chapter scanlator label |
 | --- | --- |
@@ -25,6 +27,7 @@ The live catalog currently uses these edition labels most often.
 | `(Uncensored)` | `Uncensored` |
 | `(Official Uncensored)` | `Official · Uncensored` |
 | `(Uncensored Fan Edition)` | `Fan · Uncensored` |
+| `(Unofficial)` | `Unofficial` |
 | `(Fan)` | `Fan` |
 
 MangaDistrict's current autocomplete index contains many other parenthesized values such as author names, years and studio names. Those are not treated as edition labels. A title such as `Zetman (1994)` remains a separate title, while `Zetman (Official)` can be grouped with the same work when its author and artist metadata match.
@@ -33,19 +36,26 @@ MangaDistrict's current autocomplete index contains many other parenthesized val
 
 Every contributing series keeps its original chapter URL. The chapter list is sorted by chapter number and date, and each row includes the edition label plus the site's scanlator when one is present. For example, a row can show `Official · Example Scans`. Same-number chapters from different editions remain available so you can choose the edition or scanlator in Tachimanga's chapter filter.
 
+If two editions share the same label, the chapter list adds a distinguishing suffix. When the website changes the order of the cards, the same set of series keeps the same address. Existing merged titles keep their previously saved address.
+
+In direct loading mode, the extension can reuse the complete chapter lists it just read while checking the credits. This is limited to one first open within 30 seconds. Refreshing a saved list checks every contributing series again. If a previously populated edition is empty or credits now conflict, the refresh stops. Check the listings in WebView and try again later.
+
 ## Settings
 
 | Setting | Default | Effect |
 | --- | --- | --- |
 | Content rating | All ratings | Default for Popular, Latest, search and migration. |
 | Exact matches first | On | Ranks exact title matches first and ignores edition tags in the search term. |
-| Preferred edition | Website order | Ranks official, uncensored or fan results when several separate results remain. |
+| Preferred edition | Website order | Ranks matching editions, including **Official uncensored**, **Fan uncensored** and **Unofficial**. A label in the search term takes priority. Other matches stay available. |
 | Merge exact title editions | On | Turns the strict title, author and artist merge on or off. Refresh a search or title after changing it. |
+| Include alternative titles | Off | Shows other names below the synopsis after a details refresh. It has no effect on which editions are grouped. |
 | Show edition labels | On | Applies edition labels to ungrouped chapters on a single series page. |
 | Full-size covers | On | Uses MangaDistrict’s complete cover image where available. |
 | Use WebView | Off | Uses the rendered website if direct HTML loading fails. |
 
 ## Updates
+
+Changing the merge setting affects new searches. It leaves existing saved entries in place. Back up the library and review the edition and chapter numbers before using source migration.
 
 New chapters appear after a normal library refresh. You do not need a new extension package for every chapter. Update this extension only when its version changes in **Browse → Extensions**.
 

@@ -1,27 +1,16 @@
 // Read the public Comix catalog, chapter navigator and image elements.
 function makeSiteReader(options, dom) {
     'use strict';
-    const {one, all, text, txt, attr, unique, wait, done, error, path, image} = dom;
+    const {one, all, text, txt, attr, unique, wait, done, error, path, image, betterCover} = dom;
     const seriesPath = value => /^\/title\/[^/?#]+\/?$/.test(value) ? value.replace(/\/$/, '') : '';
     const enabled = el => el && !el.disabled && attr(el, 'aria-disabled') !== 'true';
     const loading = (root, selector) => !root || attr(root, 'aria-busy') === 'true' ||
         !!one('[aria-busy="true"], ' + selector, root);
     const currentPath = seriesPath(location.pathname);
-    const cover = el => {
-        const original = options.fullCovers !== false;
-        const src = image(el, original);
-        // The small catalog cover and the 600w title cover share the same stem.
-        return original && src.includes('/images/covers/')
-            ? src.replace(/@280(?=\.(?:jpe?g|png|webp)(?:[?#]|$))/i, '') : src;
-    };
-    // A title can appear in more than one card layout. Prefer a later
-    // full-size image if the first duplicate only exposed the @280 poster.
-    const betterCover = (current, candidate) => {
-        if (!candidate) return current || '';
-        if (!current) return candidate;
-        const small = /@280(?=\.(?:jpe?g|png|webp)(?:[?#]|$))/i;
-        return small.test(current) && !small.test(candidate) ? candidate : current;
-    };
+    const cover = el => image(el, options.fullCovers !== false);
+    // Compare the site's original card URLs before expanding an @280 thumbnail.
+    const fullCover = src => options.fullCovers !== false
+        ? src.replace(/@280(?=\.(?:jpe?g|png|webp)(?:[?#]|$))/i, '') : src;
     function pager(root) {
         const nav = one('.npager', root);
         if (!nav) return {current: 1, next: null};
@@ -56,6 +45,7 @@ function makeSiteReader(options, dom) {
             }
         }
         if (!entries.size) return wait('catalog');
+        for (const item of entries.values()) item.cover = fullCover(item.cover);
         return done({items: [...entries.values()], next: !!nav.next});
     }
 
@@ -74,13 +64,16 @@ function makeSiteReader(options, dom) {
                 genres.push(...all('.mpage__detail-items .mpage__chip', row).map(text));
         }
         const description = all('.mpage__desc').map(text).filter(Boolean);
+        const incomplete = one('.mpage__badge--incomplete');
+        const counts = /([\d,]+)\s*\/\s*([\d,]+)/.exec(text(incomplete));
+        if (counts) description.push('Available on Comix: ' + counts[1] + ' of ' + counts[2] + ' chapters.');
         if (options.showAliases) {
             const names = unique(txt('.mpage__alts-summary').split(/\s+\/\s+/)).filter(s => s !== title);
             if (names.length) description.push('Alternative titles\n' + names.join('\n'));
         }
         return {
-            url: currentPath, title, cover: cover(one('.mpage__poster img')),
-            description: description.join('\n\n'), status: txt('.mpage__badge--status'),
+            url: currentPath, title, cover: fullCover(cover(one('.mpage__poster img'))),
+            description: description.join('\n\n'), status: txt('.mpage__badge--status'), incomplete: !!incomplete,
             author: unique(authors).join(', '), artist: unique(artists).join(', '), genres: unique(genres).join(', ')
         };
     }
@@ -100,6 +93,44 @@ function makeSiteReader(options, dom) {
 
     let info, expected = 1, expectedTotal = null, lastFirst = '', stable = '', since = 0;
     const chapters = [], seen = new Set();
+    let activeSort = null, originalGroup = '', pending = null, askedAt = null, changedAt = null;
+    // A site preference may hide all other releases. Only change the real
+    // group menu, then restore the original selection before returning.
+    function chooseGroup(section, target, restoring) {
+        const trigger = one('.mpage__group button[aria-expanded]', section);
+        if (!trigger || !enabled(trigger)) return false;
+        if (text(trigger) === target) return true;
+        const now = Date.now();
+        if (askedAt === null) askedAt = now;
+        if (now - askedAt > 1800) return false;
+        if (attr(trigger, 'aria-expanded') !== 'true') {
+            if (changedAt !== null && now - changedAt < 350) return null;
+            trigger.click();
+            changedAt = now;
+            return null;
+        }
+        const items = all('.mpage__group button[role="menuitemradio"]', section);
+        if (!items.length) return null;
+        const item = items.find(el => text(el) === target && enabled(el));
+        if (!item) return false;
+        if (!restoring) originalGroup = text(trigger);
+        item.click();
+        changedAt = now;
+        return null;
+    }
+
+    function finish(result) {
+        if (!originalGroup || result.state === 'wait') return result;
+        if (!pending) {
+            pending = result;
+            askedAt = changedAt = null;
+        }
+        const section = one('.mpage__chapters');
+        if (section && chooseGroup(section, originalGroup, true) === null) return wait('restoring group', 90);
+        originalGroup = '';
+        return pending;
+    }
+
     function resumeAt() {
         const old = options.previous || [];
         if (old.length < 20 || chapters.length < 20 || chapters.length > 240 || !expectedTotal) return 0;
@@ -118,15 +149,26 @@ function makeSiteReader(options, dom) {
         const section = one('.mpage__chapters');
         const progress = 'chapter page ' + expected;
         if (loading(section, '.mchap-loading')) return wait(progress);
+        const group = txt('.mpage__group button', section);
+        if (group && !/^all groups$/i.test(group)) {
+            if (chapters.length || chooseGroup(section, 'All groups', false) === false)
+                return error('Select All groups in the Comix chapter list and retry.');
+            return wait('chapter groups', 90);
+        }
+        if (originalGroup && changedAt !== null && Date.now() - changedAt < 350) return wait('chapter groups', 90);
+        if (one('.mchap-search input', section)?.value?.trim())
+            return error('Clear the chapter search on Comix and try again.');
+        const sort = attr(one('.mchap-toolbar__sort button[aria-pressed="true"]', section), 'title');
+        if (activeSort !== null && activeSort !== sort)
+            return error('The chapter sort order changed. Refresh the list and try again.');
+        activeSort = sort;
+        const ascending = /\(asc\)/i.test(sort);
         const message = txt('.mchap-empty, .mchap-error, [role="alert"]', section);
         if (message) {
             if (!chapters.length && /no (?:chapters|releases)|nothing here/i.test(message))
                 return done({info, chapters: [], total: 0});
             return error(message.slice(0, 170));
         }
-        const group = txt('.mpage__group button', section);
-        if (group && !/^all groups$/i.test(group))
-            return error('Select All groups in the Comix chapter list and retry.');
         const nav = pager(section);
         const rows = all('.mchap-list .mchap-row', section);
         if (nav.current !== expected || !rows.length) return wait(progress, 85);
@@ -181,11 +223,12 @@ function makeSiteReader(options, dom) {
             seen.add(url);
         }
         chapters.push(...batch);
-        const resume = nav.next ? resumeAt() : 0;
+        const resume = nav.next && (!sort || /^Sort by chapter \(desc\)$/i.test(sort)) ? resumeAt() : 0;
         if (!nav.next || resume) {
             if (!resume && expectedTotal !== null && expectedTotal !== chapters.length)
                 return error('The chapter list is incomplete. Please refresh.');
-            return done({info, chapters, resume, total: expectedTotal ?? chapters.length});
+            return done({info, chapters: ascending ? [...chapters].reverse() : chapters,
+                resume, total: expectedTotal ?? chapters.length});
         }
         if (expected >= 500) return error('Comix returned too many chapter pages.');
         lastFirst = first;
@@ -194,20 +237,23 @@ function makeSiteReader(options, dom) {
         return wait('chapter page ' + expected, 125);
     }
 
-    // Comix keeps only a window of images mounted, especially in paged mode.
-    // Accumulate numbered links, revisiting any hole instead of skipping pages.
-    const images = new Map();
+    const pages = makePageWindow(wait, done);
     let pageCount = 0, pendingCount = 0, countSince = 0;
-    let original = 0, missing = 1, goal = 0, lastTarget = 0, lastJump = 0, attempts = 0, ahead = 2;
     const pageNumber = el => Number((attr(el, 'aria-label').match(/^Go to page (\d+)$/i) || [])[1]);
     function reader() {
         const root = one('.rpage');
         const main = root && one('.rpage-main', root);
         if (!main || attr(root, 'aria-busy') === 'true' || attr(main, 'aria-busy') === 'true') return wait('reader');
-        const controls = all('.rpage-progress__seg[aria-label]', root);
-        const holders = all('.rpage-page[data-page]', main);
+        const controls = root.querySelectorAll('.rpage-progress__seg[aria-label]');
         const strip = main.classList.contains('rpage-main--long-strip');
-        const total = controls.length || (strip ? holders.length : 0);
+        const holders = strip ? main.querySelectorAll('.rpage-page[data-page]') : null;
+        const total = controls.length || holders?.length;
+        // Both normal and right-to-left progress bars have a fast path.
+        const button = n => {
+            if (pageNumber(controls[n - 1]) === n) return controls[n - 1];
+            if (pageNumber(controls[controls.length - n]) === n) return controls[controls.length - n];
+            for (const element of controls) if (pageNumber(element) === n) return element;
+        };
         if (!total) return wait('page count');
         if (total > 5000) return error('The chapter is too long to open.');
         if (strip && holders.length !== total) return wait('complete page list');
@@ -220,51 +266,35 @@ function makeSiteReader(options, dom) {
                 return wait('page count', 125);
             }
             if (Date.now() - countSince < 350) return wait('page count', 125);
-        } else if (!controls.some(el => pageNumber(el) === total)) return wait('page count');
+        } else if (!button(total)) return wait('page count');
         if (pageCount && total !== pageCount)
             return error('The reader page count changed. Please reopen this chapter.');
         pageCount = total;
-        if (!original) original = pageNumber(one('.rpage-progress__seg.is-active', root)) || 1;
-        const button = n => pageNumber(controls[n - 1]) === n ? controls[n - 1] : controls.find(e => pageNumber(e) === n);
-
-        for (const holder of holders) {
+        // A long strip can contain hundreds of empty slots. Only inspect
+        // images that the reader has actually mounted in those slots.
+        for (const img of main.querySelectorAll('img.rpage-page__img')) {
+            const holder = img.closest('.rpage-page[data-page]');
+            if (!holder || !main.contains(holder)) continue;
             const n = Number(attr(holder, 'data-page'));
-            if (!Number.isInteger(n) || n < 1 || n > total || images.has(n)) continue;
-            const img = one('img.rpage-page__img', holder);
-            if (!img) continue;
+            if (!Number.isInteger(n) || n < 1 || n > total || pages.images.has(n)) continue;
             const label = /^Page\s+(\d+)$/i.exec(attr(img, 'alt'));
             if (label && Number(label[1]) !== n) continue;
             const url = image(img);
-            if (url) images.set(n, url);
+            if (url) pages.images.set(n, url);
         }
-        while (missing <= total && images.has(missing)) missing++;
-        if (missing > total) {
-            if (lastTarget) button(original)?.click();
-            return done({pages: Array.from({length: total}, (_, i) => images.get(i + 1))});
-        }
-        if (goal !== missing) {
-            goal = missing;
-            attempts = 0;
-        } else if (lastTarget > missing && images.has(lastTarget)) {
-            ahead = 0;
-            attempts = 0;
-        }
-        if (!attempts || Date.now() - lastJump >= 240) {
-            const target = attempts++ === 0 ? Math.min(missing + ahead, total) : missing;
-            const action = button(target);
-            if (action) action.click();
-            else holders.find(h => Number(attr(h, 'data-page')) === missing)?.scrollIntoView({block: 'center'});
-            lastTarget = target;
-            lastJump = Date.now();
-        }
-        return wait('page ' + missing + ' of ' + total, 65);
+        return pages.advance(total, () => pageNumber(one('.rpage-progress__seg.is-active', root)), n => {
+            const control = button(n);
+            if (control) control.click();
+            else one('.rpage-page[data-page="' + n + '"]', main)?.scrollIntoView?.({block: 'center'});
+        });
     }
 
     return () => {
         const failure = txt('.error-state__message, .rpage-error, .mpage-error, .app-error');
-        if (failure) return error(failure.slice(0, 170));
+        if (pending) return finish(pending);
+        if (failure) return finish(error(failure.slice(0, 170)));
         if (options.action === 'catalog') return catalog();
-        if (options.action === 'series') return series();
+        if (options.action === 'series') return finish(series());
         if (options.action === 'reader') return reader();
         return error('Unknown operation.');
     };

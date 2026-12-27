@@ -30,6 +30,7 @@ private fun FilterList.tag(group: String, name: String, exclude: Boolean = false
 internal suspend fun comix(source: HttpSource, prefs: Map<String, Preference>, factory: SourceFactory) {
     check(prefs.getValue("rating").currentValue == allRatings)
     check(prefs.getValue("merge").currentValue == false && prefs.getValue("fast").currentValue == true)
+    check(prefs.getValue("label_unknown").currentValue == false)
     check(prefs.getValue("domain").currentValue == domains.first())
     check(prefs.getValue("show_aliases").currentValue == false)
     TestBrowser().use { browser ->
@@ -49,7 +50,7 @@ internal suspend fun comix(source: HttpSource, prefs: Map<String, Preference>, f
         val filters = source.getFilterList()
         val groups = filters.filterIsInstance<Filter.Group<*>>().associate { it.name to it.state.size }
         check(groups["Genres"] == 31 && groups["Formats"] == 9 && groups["Status"] == 5 && groups["Types"] == 4)
-        check(groups["Tags"] == 26 && groups["Demographic"] == 4)
+        check(groups["Tags"] == 31 && groups["Demographic"] == 4)
         val tags = source.getFilterList()
         tags.tag("Tags", "Regression")
         tags.tag("Tags", "Time Rewind")
@@ -62,6 +63,15 @@ internal suspend fun comix(source: HttpSource, prefs: Map<String, Preference>, f
         check(browser.current.queryParameter("genres_ex") == "98883")
         check(browser.current.queryParameter("genres_mode") == "or")
         check(browser.current.queryParameter("content_rating") == "safe")
+        val extra = source.getFilterList()
+        extra.tag("Tags", "High School Student/s")
+        extra.tag("Tags", "Love Triangle/s")
+        extra.tag("Tags", "Young Male Lead")
+        extra.tag("Tags", "Rivalry", true)
+        extra.tag("Tags", "Abusive Mother", true)
+        source.getSearchManga(1, "", extra)
+        check(browser.current.queryParameter("genres_in") == "98961,98981,99099")
+        check(browser.current.queryParameter("genres_ex") == "99185,99232")
         val creator = "https://comix.st/browse?authors=10%2C11&artists=12&unrelated=example&page=7#fragment"
         val collection = source.getSearchManga(1, creator, tags)
         check(collection.hasNextPage && collection.mangas.size == 2)
@@ -69,6 +79,7 @@ internal suspend fun comix(source: HttpSource, prefs: Map<String, Preference>, f
         check(browser.current.queryParameterNames == setOf("authors", "artists", "content_rating"))
         check(browser.current.queryParameter("authors") == "10,11" && browser.current.queryParameter("artists") == "12")
         check(browser.current.fragment == null && browser.current.queryParameter("content_rating") == allRatings)
+        importedFilters(source, browser)
         filters.select("Sort by", "Most followed")
         filters.select("Content rating", "All 18+")
         filters.choose("Types", "Manhwa", "Manhua")
@@ -131,6 +142,14 @@ internal suspend fun comix(source: HttpSource, prefs: Map<String, Preference>, f
         check(title.genre == "Adventure, Fantasy, Full Color")
         check(title.description == "Two sailors find a hidden island.")
         check(browser.current.toString() == domains.first() + path)
+        val finished = browser.html.replace("Releasing", "Finished")
+        browser.html = finished.replace(">Finished</span>", ">Finished</span>" +
+            "<span class='mpage__badge mpage__badge--incomplete'>Incomplete · 410 / 412</span>")
+        val partial = source.getMangaUpdate(title, emptyList(), true, false).manga
+        check(partial.status == SManga.PUBLISHING_FINISHED && partial.description!!.endsWith("410 of 412 chapters."))
+        browser.html = finished
+        check(source.getMangaUpdate(title, emptyList(), true, false).manga.status == SManga.COMPLETED)
+        browser.html = fixture("comix", "series")
         prefs.change("show_aliases", true)
         prefs.change("full_covers", false)
         val start = ZonedDateTime.now(ZoneOffset.UTC)
@@ -140,11 +159,17 @@ internal suspend fun comix(source: HttpSource, prefs: Map<String, Preference>, f
         val chapters = releases.chapters
         check(chapters.map { it.chapter_number } == listOf(7f, 7f, 6.5f, -1f))
         check(chapters.map { it.scanlator } == listOf("Harbor Scans", "Official · Example Press", null, null))
+        prefs.change("label_unknown", true)
+        val grouped = source.getMangaUpdate(title, chapters, false, true).chapters
+        check(grouped.map { it.scanlator } ==
+            listOf("Harbor Scans", "Official · Example Press", "Unknown Group", "Unknown Group"))
+        prefs.change("label_unknown", false)
         check(chapters.map { it.name } == listOf("Ch.7 – Arrivals", "Ch.7", "Ch.6.5 – Side Story", "Vol.1"))
         val dates = listOf(start.minusDays(1), start.minusWeeks(2), start.minusMonths(11), start.minusYears(1))
         check(chapters.indices.all { abs(dates[it].toInstant().toEpochMilli() - chapters[it].date_upload) < 60_000 })
         val refreshed = source.getMangaUpdate(title, chapters, false, true).chapters
         check(refreshed.map { it.date_upload } == chapters.map { it.date_upload })
+        checkRenamedComix(browser, source, title, chapters)
         browser.html = fixture("comix", "series").replace("1d ago", "2024-01-02")
         val corrected = source.getMangaUpdate(title, chapters, false, true).chapters
         check(corrected.first().date_upload == 1704153600000L)
@@ -206,6 +231,65 @@ internal suspend fun comix(source: HttpSource, prefs: Map<String, Preference>, f
     }
 }
 
+private suspend fun importedFilters(source: HttpSource, browser: TestBrowser) {
+    val base = "https://comix.ws/browse?"
+    val grouped = base + "authors=11%2C22&authors=22,33&artists=44&genres_in=120,121&genres_in=122" +
+        "&year_from=2005&year_to=2020&min_chap=4&max_chap=5&content_rating=safe&campaign=irrelevant"
+    val page = source.getSearchManga(1, grouped, FilterList())
+    check(page.hasNextPage && page.mangas.size == 2)
+    val url = browser.current
+    check(url.queryParameter("authors") == "11,22,33" && url.queryParameter("artists") == "44")
+    check(url.queryParameter("genres_in") == "120,121,122" && url.queryParameter("year_to") == "2020")
+    check(url.queryParameter("content_rating") == "safe" && url.queryParameter("campaign") == null)
+    val before = WebView.visited.size
+    for (invalid in listOf("year_from=2025&year_to=2024", "min_chap=200&max_chap=1"))
+        rejects("range") { source.getSearchManga(1, base + invalid, FilterList()) }
+    for (invalid in listOf("year_from=0", "year_to=10000", "min_chap=-1", "genres_ex=1,,2",
+        "authors=123&authors=bad", "statuses=on_hiatus,2", "q=hello&q=other",
+        "genres_mode=invalid", "content_rating=unknown", "sort=invalid", "q=a%0Ab"))
+        rejects("filter") { source.getSearchManga(1, base + invalid, FilterList()) }
+    for (foreign in listOf("//other.example/browse?q=private", "ftp://example.invalid/", base + "languages=en",
+        "https://mangafire.to/browse?genres_in=1", "https://user@comix.li/browse?authors=1"))
+        check(source.getSearchManga(1, foreign, FilterList()).mangas.isEmpty())
+    check(WebView.visited.size == before)
+    println("Passed Comix repeated filter lists, year and chapter limits, and mirror link validation.")
+}
+
+private suspend fun checkRenamedComix(browser: TestBrowser, source: HttpSource, manga: SManga, saved: List<SChapter>) {
+    val original = browser.html
+    val newTitle = "/title/bb1-ocean-renamed"
+    val newRelease = "$newTitle/1004-chapter-seven"
+    val stored = saved.map { it.url }
+    val first = source.getChapterUrl(saved.first())
+    try {
+        browser.html = original.replace(path, newTitle).replace("1004-chapter-7", "1004-chapter-seven")
+        browser.redirect = domains.first() + newTitle
+        val refreshed = source.getMangaUpdate(manga, saved, true, true)
+        check(refreshed.manga.url == manga.url && source.getMangaUrl(refreshed.manga) == domains.first() + newTitle)
+        check(refreshed.chapters.map { it.url } == stored && refreshed.chapters.map { it.date_upload } == saved.map { it.date_upload })
+        check(source.getChapterUrl(refreshed.chapters.first()) == domains.first() + newRelease)
+        check(source.getChapterUrl(saved.first()) == first && source.getMangaUrl(manga) == domains.first() + path)
+        browser.redirect = null
+        browser.html = fixture("comix", "reader")
+        check(source.getPageList(refreshed.chapters.first()).size == 3 && browser.current.encodedPath == newRelease)
+        browser.redirect = domains.first() + "$newTitle/1003-chapter-seven"
+        rejects("redirected") { source.getPageList(refreshed.chapters.first()) }
+        browser.redirect = domains.first() + "/title/bb2-ocean-renamed"
+        rejects("redirected") { source.getMangaUpdate(manga, saved, true, true) }
+        browser.redirect = null
+        browser.html = original.replace("1004-chapter-7", "1004-chapter-seven")
+        val sameSeries = source.getMangaUpdate(manga, saved, false, true)
+        check(sameSeries.chapters.map { it.url } == stored)
+        check(source.getChapterUrl(sameSeries.chapters.first()) == domains.first() + "$path/1004-chapter-seven")
+        browser.html = original.replace("1004-chapter-7", "1003-chapter-seven")
+        rejects("repeated") { source.getMangaUpdate(manga, saved, true, true) }
+        println("Passed Comix renamed series and release URLs, saved dates and redirect boundaries.")
+    } finally {
+        browser.html = original
+        browser.redirect = null
+    }
+}
+
 private fun page(total: Int, index: Int, template: String): String {
     val start = (index - 1) * 20
     val end = minOf(start + 20, total)
@@ -236,6 +320,12 @@ private suspend fun history(browser: TestBrowser, source: HttpSource, prefs: Map
     val token = old.last().memo.getValue(marker) as JsonPrimitive
     val same = update(old)
     check(pages == 1 && same.size == 45 && same.last().memo[marker] == token)
+    prefs.change("label_unknown", true)
+    val labelled = update(same)
+    check(pages == 3 && labelled.all { it.scanlator == "Unknown Group" })
+    check(update(labelled).last().scanlator == "Unknown Group" && pages == 1)
+    prefs.change("label_unknown", false)
+    check(update(labelled).all { it.scanlator == null } && pages == 3)
     total = 46
     val advanced = update(old)
     check(advanced.size == 46 && pages == 2 && advanced.first().chapter_number == 46f)
@@ -261,17 +351,24 @@ private suspend fun history(browser: TestBrowser, source: HttpSource, prefs: Map
     total = 105
     val beforeMove = update(emptyList())
     var started = 0
+    var changedSlug = false
     browser.route = { _, tick ->
         if (tick == 0) { once = 0; started++ }
         if (tick == 1) null else page(total, ++once, template)
             .replace("3105-chapter-105", "moved")
             .replace("3005-chapter-5", "3105-chapter-105")
-            .replace("moved", "3005-chapter-5")
+            .replace("moved", if (changedSlug) "3005-renamed" else "3005-chapter-5")
     }
     val moved = update(beforeMove)
     check(started == 2 && once == 6 && moved.size == beforeMove.size)
     check(moved.first().url == beforeMove[100].url && moved[100].url == beforeMove.first().url)
     check(moved.map { it.url }.toSet() == beforeMove.map { it.url }.toSet())
     check(update(moved).size == 105 && once == 1 && started == 3)
+    changedSlug = true
+    val movedAndRenamed = update(beforeMove)
+    check(started == 5 && once == 6)
+    check(movedAndRenamed.map { it.url } == moved.map { it.url })
+    check(source.getChapterUrl(movedAndRenamed.first()).endsWith("/3005-renamed"))
+    check(update(movedAndRenamed).size == 105 && once == 1 && started == 6)
     println("Passed Comix incremental refresh, new and reordered releases, history expiry and full scans.")
 }

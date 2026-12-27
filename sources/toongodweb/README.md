@@ -1,6 +1,6 @@
 # ToonGod Web
 
-This release keeps the targeted mature-title search retry, avoids metadata thumbnail downloads and prefers a full-size cover when duplicate catalog cards disagree.
+Search by title or alternative name, choose cover quality and check new chapters from Tachimanga.
 
 [Open ToonGod](https://www.toongod.org/home/) · [Tachimanga repository](https://github.com/sireghost/mangafire-tachimanga/raw/master/index.pb)
 
@@ -8,9 +8,9 @@ In **Browse → Extensions**, enable **English** and allow mixed-content sources
 
 ## Searching and migrating
 
-Browse **Popular** and **Latest**, search by name, or paste a ToonGod series or chapter link into the search box. A chapter link opens its series. **Filters** includes content rating, sort order, genres, publication status, author, artist and release year. Choose **Any selected** or **All selected** when combining genres.
+Browse **Popular** and **Latest**, search by name, or paste a ToonGod series or chapter link into the search box. A chapter link opens its series. Paste a filtered search or archive link to reuse the site’s genre, status, creator, year, sort and rating selections. Tachimanga starts on the first page. A link without an explicit rating uses the saved default. **Filters** includes content rating, sort order, genres, publication status, author, artist and release year. Choose **Any selected** or **All selected** when combining genres.
 
-For [library migration](https://tachimanga.app/help/guides/source-migration.html), leave **All ratings** selected if you want to search the whole catalog. The source checks alternative names already listed in the search results. The website chooses which titles appear. If a title is missing, try another name or paste its ToonGod URL and verify the edition and chapters before confirming the match.
+For [library migration](https://tachimanga.app/help/guides/source-migration.html), leave **All ratings** selected if you want to search the whole catalog. The source checks alternative names on the results page and can recognize a romanization paired with a Korean name. When the first page is empty, **Exact matches first** can try the other apostrophe style. With **All ratings**, a missing result can also trigger a targeted search for a mature listing. The website chooses which titles appear. If a title is missing, try another name or paste its ToonGod URL and verify the edition and chapters before confirming the match.
 
 ## Source settings
 
@@ -25,7 +25,7 @@ For [library migration](https://tachimanga.app/help/guides/source-migration.html
 
 A library refresh checks ToonGod for new chapters. You do not need a new extension for a chapter release. Each distinct chapter link is kept, including prologues, decimal chapters, notices and season labels. Chapters without a credited translation group stay unlabeled.
 
-The extension uses Tachimanga’s WebView to load the site. The reader receives the page links supplied by ToonGod. If the site shows verification, open ToonGod in WebView, complete any required check and retry. If a title reports an incomplete chapter count or a page gap, allow the website to finish updating and refresh it. The site controls availability and image resolution.
+The extension waits for a complete chapter list and checks numbered page slots, including the final image. It uses Tachimanga’s WebView to load the site. The reader receives the page links supplied by ToonGod. If the site shows verification, open ToonGod in WebView, complete any required check and retry. If a title reports an incomplete chapter count or a page gap, allow the website to finish updating and refresh it. The site controls availability and image resolution.
 
 ## Developer check
 

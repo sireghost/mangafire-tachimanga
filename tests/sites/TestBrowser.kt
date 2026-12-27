@@ -19,6 +19,8 @@ internal class TestBrowser : Closeable {
 
     var html = ""
     var raw = false
+    // Simulate the final address after a normal website redirect.
+    var redirect: String? = null
     val current: HttpUrl get() = WebView.visited.last().toHttpUrl()
     // Tick 0 checks document readiness, tick 1 installs the reader.
     // A non-null document on a later tick simulates updated page content.
@@ -39,7 +41,7 @@ internal class TestBrowser : Closeable {
         check(WebView.evaluate == null && WebView.replies.isEmpty())
         WebView.evaluate = { id, url, code ->
             val tick = ticks.getOrDefault(id, 0)
-            val message = JSONObject().put("id", id).put("url", url).put("script", code)
+            val message = JSONObject().put("id", id).put("url", redirect ?: url).put("script", code)
                 .put("mode", if (raw) "raw" else "quoted")
             val document = route(url.toHttpUrl(), tick)
             if (tick == 0) check(!document.isNullOrBlank()) { "No offline page for $url" }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fixture, makeBrowser } from './browser.mjs';
+import { madaraCases } from './madara-cases.mjs';
 
 const open = makeBrowser('toongodweb');
 const archive = fixture('toongod', 'archive');
@@ -10,6 +11,7 @@ const reader = fixture('toongod', 'reader');
 const path = '/webtoon/winter-traveler/';
 const chapter = path + 'chapter-7/';
 const cover = 'https://www.toongod.org/wp-content/uploads/2021/03/winter';
+madaraCases(open, 'toongodweb', path, chapter, series, reader);
 
 test('ToonGod uses both card formats, prefers large covers and handles the final page', () => {
     const first = open('catalog', archive, '/webtoons/').install();
@@ -27,15 +29,22 @@ test('ToonGod uses both card formats, prefers large covers and handles the final
     assert.equal(open('catalog', last, '/webtoons/page/118/', { page: 118 }).step().next, false);
 });
 
-test('ToonGod replaces a duplicate thumbnail when a later card has the full cover', () => {
-    const first = archive.replace(
-        '<div class="page-item-detail">',
-        '<div class="page-item-detail"><div class="post-title"><a href="' + path + '">Winter Traveler</a></div>' +
-        '<div class="item-thumb"><img src="' + cover + '-350x476.webp"></div></div>' +
-        '<div class="page-item-detail">',
-    );
-    const result = open('catalog', first, '/webtoons/').step();
-    assert.equal(result.items[0].cover, cover + '.webp');
+test('ToonGod combines aliases on duplicate cards and picks the requested cover size in either order', () => {
+    for (const fullCovers of [true, false]) {
+        const page = open('catalog', listing, '/', { fullCovers, matchAliases: true });
+        const card = page.document.querySelector('img[width="193"]').closest('.c-tabs-item__content');
+        const duplicate = card.cloneNode(true);
+        duplicate.querySelector('.tab-thumb').innerHTML = '<img src="' + cover + '-updated.webp">';
+        duplicate.querySelector('.mg_alternative .summary-content').textContent = 'Snow and Ice / 겨울 나그네';
+        card.after(duplicate);
+        for (const reverse of [false, true]) {
+            if (reverse) card.before(duplicate);
+            const result = page.step();
+            assert.equal(result.items.length, 2);
+            assert.equal(result.items[1].cover, cover + (fullCovers ? '-updated.webp' : '-193x278.webp'));
+            assert.deepEqual(result.items[1].aliases.sort(), ['Snow and Ice', 'The Winter Wanderer', '겨울 나그네']);
+        }
+    }
 });
 
 test('ToonGod reads the site’s explicit empty-state notice and waits if the catalog is not rendered', () => {

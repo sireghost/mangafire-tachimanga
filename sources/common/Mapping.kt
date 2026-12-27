@@ -5,60 +5,68 @@ import eu.kanade.tachiyomi.source.model.SManga
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
 import java.io.IOException
-import java.text.ParsePosition
-import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Locale
 
 // MangaDistrict chapter links can contain a volume segment between the
 // series slug and the chapter slug, such as
 // `/series/title/v1/chapter-10_1/`. Keep the first segment separate for
 // title validation and retain every later segment as the chapter path.
-private val route = Regex("""/$SERIES/([^/\\?#]+)(?:/([^\\?#]*[^/\\?#]))?/?""")
-private val invalid = Regex("""(?i)%2f|%5c|%2e|[\x00-\x20\\]""")
-private fun segments(input: String): List<String>? {
+private const val prefix = "/$SERIES/"
+internal fun sourceHost(host: String) = "https://$host" in ORIGINS ||
+    (SERIES == "webtoon" && host == "toongod.org") || (SERIES == "series" && host == "www.mangadistrict.com")
+
+private fun sourcePath(input: String): String? {
     val raw = input.substringBefore('?').substringBefore('#')
-    if (invalid.containsMatchIn(raw) || raw.split('/').any { it == ".." || it == "." }) return null
-    val path = if (raw.startsWith("/$SERIES/")) raw else {
+    val relative = raw.startsWith(prefix)
+    if (!relative && !raw.startsWith("https://", true)) return null
+    if (unsafePath(raw)) return null
+    val path = if (relative) raw else {
         val url = raw.toHttpUrlOrNull() ?: return null
         if (!url.isHttps || url.port != 443 || url.username.isNotEmpty() || url.password.isNotEmpty()) return null
-        if ("https://${url.host}" !in ORIGINS &&
-            !(SERIES == "webtoon" && url.host == "toongod.org") &&
-            !(SERIES == "series" && url.host == "www.mangadistrict.com")) return null
+        if (!sourceHost(url.host)) return null
         url.encodedPath
     }
-    val parts = route.matchEntire(path)?.groupValues ?: return null
-    if (parts[1] == "page") return null
-    if (IS_COMIX && parts[2].isNotEmpty() && !parts[2].first().isDigit()) return null
-    return parts
+    if (!path.startsWith(prefix) || path.length == prefix.length || "//" in path ||
+        path == prefix + "page" || path.startsWith(prefix + "page/")) return null
+    if (IS_COMIX) {
+        val slash = path.indexOf('/', prefix.length)
+        if (slash in 0 until path.lastIndex && !path[slash + 1].isDigit()) return null
+    }
+    return path
 }
 internal fun titlePath(input: String): String? {
-    val parts = segments(input) ?: return null
-    return "/$SERIES/${parts[1]}" + if (IS_COMIX) "" else "/"
+    val path = sourcePath(input) ?: return null
+    val slash = path.indexOf('/', prefix.length)
+    if (slash < 0) return if (IS_COMIX) path else "$path/"
+    return path.substring(0, if (IS_COMIX) slash else slash + 1)
 }
 
-internal fun mergedTitleUrl(paths: List<String>): String? {
-    val valid = paths.mapNotNull { titlePath(it) }.distinct()
-    return valid.takeIf { it.size >= 2 }?.joinToString("|", prefix = "merged:")
-}
-
+// New entries use a stable order even if the site changes the order of its
+// cards. Retain the original URL and WebView target when reading older saves.
+internal fun mergedTitleUrl(paths: List<String>): String = paths.sortedBy { it.trimEnd('/') }
+    .joinToString("|", prefix = "merged:")
 internal fun mergedTitlePaths(input: String): List<String>? {
-    if (!input.startsWith("merged:")) return null
-    val values = input.removePrefix("merged:").split('|').mapNotNull { titlePath(it) }.distinct()
-    return values.takeIf { it.size >= 2 }
+    if (!MERGE_TITLES || !input.startsWith("merged:")) return null
+    val paths = input.removePrefix("merged:").split('|')
+    if (paths.size < 2 || paths.distinct().size != paths.size || paths.any { titlePath(it) != it }) return null
+    return paths
 }
 internal fun chapterPath(input: String, parent: String? = null): String? {
-    val parts = segments(input) ?: return null
-    if (parts[2].isEmpty()) return null
-    val path = "/$SERIES/${parts[1]}/"
-    if (parent != null && path != parent.trimEnd('/') + "/") return null
-    return path + parts[2] + if (IS_COMIX) "" else "/"
+    val path = sourcePath(input) ?: return null
+    val slash = path.indexOf('/', prefix.length)
+    if (slash !in 0 until path.lastIndex) return null
+    if (parent != null) {
+        val boundary = if (parent.endsWith('/')) parent.lastIndex else parent.length
+        if (slash != boundary || !path.startsWith(parent)) return null
+    }
+    return if (IS_COMIX) path.removeSuffix("/") else if (path.endsWith('/')) path else "$path/"
 }
 
 private val comixImageHost = Regex("""[a-z0-9-]+\.[a-z0-9-]+\.site""")
 internal fun imageUrl(value: String?, page: Boolean): String? {
     val url = value?.toHttpUrlOrNull() ?: return null
-    if (!url.isHttps || url.port != 443 || url.username.isNotEmpty() || url.password.isNotEmpty()) return null
+    if (!url.isHttps || url.port != 443 || url.username.isNotEmpty() || url.password.isNotEmpty() ||
+        url.encodedPath == "/") return null
     val host = url.host
     fun under(domain: String) = host == domain || host.endsWith(".$domain")
     val valid = when (SERIES) {
@@ -73,6 +81,29 @@ internal fun imageUrl(value: String?, page: Boolean): String? {
     return if (valid) url.toString() else null
 }
 
+private fun coverQuality(url: String): Int = when {
+    url.contains("-full.", true) || url.contains("/full/", true) -> 3
+    url.contains("/thumbnail/", true) -> 1
+    else -> 2
+}
+
+internal fun preferCover(first: String?, other: String?, full: Boolean): String? {
+    if (first.isNullOrBlank()) return other
+    if (other.isNullOrBlank()) return first
+    val diff = coverQuality(other) - coverQuality(first)
+    val improve = if (full) diff > 0 else diff < 0
+    return if (improve) other else first
+}
+
+// Some detail pages only repeat the thumbnail. Preserve the observed full
+// variant of that same artwork, but let a changed poster replace it.
+internal fun refreshedCover(previous: String?, current: String?, full: Boolean): String? {
+    val old = imageUrl(previous, false) ?: return current
+    if (current.isNullOrBlank()) return old
+    fun stem(url: String) = url.substringBefore('?').substringBefore('#').replace("-full.", ".")
+    return if (stem(old) == stem(current)) preferCover(current, old, full) else current
+}
+
 internal fun mapTitle(item: JSONObject, full: Boolean) = SManga.create().apply {
     url = titlePath(item.getString("url")) ?: throw IOException("Unrecognized series address.")
     title = item.getString("title").trim().ifBlank { throw IOException("Missing series title.") }
@@ -84,7 +115,8 @@ internal fun mapTitle(item: JSONObject, full: Boolean) = SManga.create().apply {
         genre = item.optString("genres").trim().ifBlank { null }
         status = when (item.optString("status").lowercase(Locale.ROOT).replace(statusPunctuation, "")) {
             "ongoing", "releasing", "publishing" -> SManga.ONGOING
-            "complete", "completed", "finished", "end", "ended" -> SManga.COMPLETED
+            "complete", "completed", "finished", "end", "ended" ->
+                if (IS_COMIX && item.optBoolean("incomplete")) SManga.PUBLISHING_FINISHED else SManga.COMPLETED
             "hiatus", "onhiatus", "onhold", "paused" -> SManga.ON_HIATUS
             "canceled", "cancelled", "discontinued" -> SManga.CANCELLED
             else -> SManga.UNKNOWN
@@ -93,12 +125,26 @@ internal fun mapTitle(item: JSONObject, full: Boolean) = SManga.create().apply {
     }
 }
 
+// District lists names separated by centered dots. They are display data,
+// never a reason to join titles with different names or creators.
+internal fun SManga.appendDistrictAliases(items: List<JSONObject>) {
+    val seen = (items.map { it.optString("title") } + title + listOf("", "n/a", "none", "-", "–", "—"))
+        .mapTo(hashSetOf()) { it.trim().lowercase(Locale.ROOT) }
+    val names = items.flatMap { it.optString("alternate").split(" · ") }.map(String::trim)
+        .filter { seen.add(it.lowercase(Locale.ROOT)) }
+    if (names.isEmpty()) return
+    val extra = "Alternative titles\n" + names.joinToString("\n")
+    description = description?.takeIf(String::isNotBlank)?.plus("\n\n" + extra) ?: extra
+}
+
 private val chapterNumber = Regex("""(?i)(?:^|\bch(?:apter)?\.?\s*#?\s*)(\d+(?:\.\d+)?)""")
 private val special = Regex("""(?i)\b(?:bonus|extra|special|side story|epilogue|prologue|part\s*\d+|one[- ]?shot)\b""")
 private val statusPunctuation = Regex("""[-_ ]""")
 internal fun mapChapter(urlValue: String, nameValue: String, dateValue: String, groupValue: String,
-                        parent: String, dates: ChapterDates, officialValue: Boolean = false) = SChapter.create().apply {
+                        parent: String, dates: ChapterDates, officialValue: Boolean = false,
+                        links: ComixLinks? = null) = SChapter.create().apply {
     url = chapterPath(urlValue, parent) ?: throw IOException("Chapter did not belong to this title.")
+    links?.preserve(this)
     val number = nameValue.trim()
     name = number.ifBlank { "Chapter" }
     chapter_number = chapterNumber.find(number.ifBlank { name })?.groupValues?.get(1)?.toFloatOrNull() ?: -1f
@@ -147,65 +193,4 @@ internal fun mergeReleases(releases: List<SChapter>, preferOfficial: Boolean): L
         if (previous == null || preferOfficial && official(chapter) && !official(previous)) groups[key] = chapter
     }
     return groups.values.toList()
-}
-
-private val ago = Regex("""(?i)^(\d+)\s*(s|sec(?:ond)?|m|min(?:ute)?|h|hr|hour|d|day|w|wk|week|mo|month|y|yr|year)s?\s+ago$""")
-private val isoDay = Regex("""\d{4}-\d\d-\d\d""")
-private val dateFormats = listOf("MMM d, yyyy", "MMMM d, yyyy", "d MMM yyyy", "MMM d")
-
-// Keep mutable formatters local to a single chapter update. All relative dates
-// in that update use the same reference time, even across a month boundary.
-internal class ChapterDates(private val now: Long, private val previous: Map<String, SChapter> = emptyMap()) {
-    private val cache = mutableMapOf<String, Long>()
-    private val formats = mutableMapOf<String, SimpleDateFormat>()
-
-    fun read(value: String, url: String): Long {
-        // A relative label such as "7mos ago" loses precision with age.
-        // Retain a known upload time for the same release rather than moving
-        // every date forward, which makes the host rewrite unchanged rows.
-        val existing = previous[url]?.date_upload ?: 0L
-        if (existing in 1..now && ago.matches(value)) return existing
-        return cache.getOrPut(value) { parse(value) }
-    }
-
-    private fun exact(value: String, pattern: String): java.util.Date? {
-        val format = formats.getOrPut(pattern) { SimpleDateFormat(pattern, Locale.ENGLISH).apply { isLenient = false } }
-        val pos = ParsePosition(0)
-        return format.parse(value, pos)?.takeIf { pos.index == value.length }
-    }
-
-    private fun parse(value: String): Long {
-        if (value.isBlank()) return 0L
-        val day = value.substringBefore('T').substringBefore(' ')
-        if (isoDay.matches(day)) return exact(day, "yyyy-MM-dd")?.time ?: 0L
-        val calendar = Calendar.getInstance(Locale.ENGLISH).apply { timeInMillis = now }
-        when (value.lowercase(Locale.ENGLISH)) {
-            "now", "today", "just now" -> return now
-            "yesterday" -> { calendar.add(Calendar.DAY_OF_MONTH, -1); return calendar.timeInMillis }
-        }
-        ago.matchEntire(value)?.let {
-            val count = it.groupValues[1].toIntOrNull() ?: return 0L
-            val unit = when (it.groupValues[2].lowercase(Locale.ENGLISH).take(2)) {
-                "s", "se" -> Calendar.SECOND
-                "m", "mi" -> Calendar.MINUTE
-                "h", "hr", "ho" -> Calendar.HOUR_OF_DAY
-                "d", "da" -> Calendar.DAY_OF_MONTH
-                "w", "wk", "we" -> Calendar.WEEK_OF_YEAR
-                "mo" -> Calendar.MONTH
-                else -> Calendar.YEAR
-            }
-            calendar.add(unit, -count)
-            return calendar.timeInMillis
-        }
-        for (pattern in dateFormats) {
-            val date = exact(value, pattern) ?: continue
-            if (pattern != "MMM d") return date.time
-            val year = calendar.get(Calendar.YEAR)
-            calendar.time = date
-            calendar.set(Calendar.YEAR, year)
-            if (calendar.timeInMillis > now) calendar.add(Calendar.YEAR, -1)
-            return calendar.timeInMillis
-        }
-        return 0L
-    }
 }

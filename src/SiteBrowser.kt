@@ -47,7 +47,7 @@ internal object SiteBrowser : Browser {
     private suspend fun open(url: String, options: JSONObject): JSONObject {
         val session = Session()
         return try {
-            session.load(url)
+            session.load(url, options.getString("action") == "reader")
             session.poll(options)
         } catch (e: CancellationException) {
             throw e
@@ -64,7 +64,7 @@ internal object SiteBrowser : Browser {
         private val main = Handler(Looper.getMainLooper())
         private var view: WebView? = null
 
-        suspend fun load(url: String) {
+        suspend fun load(url: String, loadImages: Boolean) {
             withTimeoutOrNull(12_000) {
                 suspendCancellableCoroutine<Unit> { continuation ->
                     main.post {
@@ -74,6 +74,9 @@ internal object SiteBrowser : Browser {
                             view = web
                             web.settings.javaScriptEnabled = true
                             web.settings.domStorageEnabled = true
+                            // Catalog and chapter-list metadata only need the
+                            // image attributes. Readers rely on lazy loading.
+                            web.settings.loadsImagesAutomatically = loadImages
                             web.settings.allowFileAccess = false
                             web.settings.allowContentAccess = false
                             // Leave resource loading to WebKit. Tachimanga checks which

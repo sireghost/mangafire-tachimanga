@@ -3,7 +3,9 @@
 param(
     [string] $Cache = (Join-Path ([System.IO.Path]::GetTempPath()) 'tachimanga-mf-build'),
     [ValidateSet('all', 'mangafireweb', 'mangadistrictweb', 'mangadistrictmergeweb', 'comixweb', 'toongodweb')]
-    [string[]] $Source = @('all')
+    [string[]] $Source = @('all'),
+    [ValidateRange(0, 100000)]
+    [int] $LoadCycles = 0
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -81,23 +83,37 @@ try {
     Write-Host "Compiling Tachimanga's host API and running the source integration tests."
     & $java @common -nowarn -classpath $cp -d "$run\host.jar" @hostKotlin tests\host
     $hostcp = "$run\host.jar;$cp;$kotlin\lib\kotlin-stdlib.jar;$kotlin\lib\kotlin-reflect.jar"
+    # Extensions compile against OkHttp 4, while recent Tachimanga server
+    # builds resolve their requests against the newer JVM runtime.
+    $runtime = $hostcp.Replace("$Cache\okhttp.jar", "$hostDir\okhttp-5.0.0-alpha.14.jar").
+        Replace("$Cache\okio.jar", "$hostDir\okio-jvm-3.9.0.jar")
     if ($original) {
         $testcp = "$hostcp;$jar"
-        & $java @common "-Xfriend-paths=$jar" -classpath "$testcp;$metadata" -d "$run\checks.jar" tests\HostTest.kt
-        & $java '-Dfile.encoding=UTF-8' -cp "$run\checks.jar;$testcp" test.mangafireweb.HostTestKt $jar
+        & $java @common "-Xfriend-paths=$jar" -classpath "$testcp;$metadata" -d "$run\checks.jar" tests\HostTest.kt tests\MangaFireBrowserTest.kt tests\sites\TestBrowser.kt
+        & $java '-Dfile.encoding=UTF-8' '-Xverify:all' -cp "$run\checks.jar;$testcp" test.mangafireweb.HostTestKt $jar
+        Write-Host "Checking MangaFire with Tachimanga's OkHttp 5 runtime."
+        & $java '-Dfile.encoding=UTF-8' '-Xverify:all' -cp "$run\checks.jar;$runtime;$jar" test.mangafireweb.HostTestKt $jar
     }
     if ($sites.Count) {
         # Source factories are loaded from their real signed packages in isolation.
         $sitecp = "$hostcp;$Cache\jsoup-1.17.2.jar"
         & $java @common -classpath $sitecp -d "$run\sites.jar" tests\sites
         & $java '-Dfile.encoding=UTF-8' '-Xverify:all' -cp "$run\sites.jar;$sitecp" test.sites.SiteTestKt @sites
-        # The extension API uses OkHttp 4. Tachimanga resolves HTTP calls
-        # against the newer JVM runtime included in its server build.
         Write-Host "Checking the English sources with Tachimanga's OkHttp 5 runtime."
-        $runtime = $sitecp.Replace("$Cache\okhttp.jar", "$hostDir\okhttp-5.0.0-alpha.14.jar").
-            Replace("$Cache\okio.jar", "$hostDir\okio-jvm-3.9.0.jar")
-        & $java '-Dfile.encoding=UTF-8' '-Xverify:all' -cp "$run\sites.jar;$runtime" test.sites.SiteTestKt @sites
+        & $java '-Dfile.encoding=UTF-8' '-Xverify:all' -cp "$run\sites.jar;$runtime;$Cache\jsoup-1.17.2.jar" test.sites.SiteTestKt @sites
         foreach ($slug in $sites) { node.exe "tests\sites\$slug.mjs" }
+    }
+    if ($LoadCycles -gt 0) {
+        Write-Host "Checking repeated library updates on a 96 MiB heap using offline responses."
+        & $java @common -classpath $hostcp -d "$run\load.jar" tests\load
+        $loadRuntimes = "$run\load.jar;$runtime;$Cache\jsoup-1.17.2.jar"
+        if ($original) {
+            & $java -Xmx96m '-Dfile.encoding=UTF-8' -cp "$loadRuntimes;$jar" test.load.WorkloadKt mangafireweb $LoadCycles
+        }
+        foreach ($slug in $sites) {
+            $release = Join-Path $PSScriptRoot "dist\tachiyomi-en.$slug-v$($catalog[$slug].version).jar"
+            & $java -Xmx96m '-Dfile.encoding=UTF-8' -cp "$loadRuntimes;$release" test.load.WorkloadKt $slug $LoadCycles
+        }
     }
 } finally {
     Pop-Location

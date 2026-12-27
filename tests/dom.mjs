@@ -19,7 +19,7 @@ function fixture(html, options = {}, bridge = source) {
     let time = Date.UTC(2026, 11, 25);
     const location = new URL(series, base);
     const window = {};
-    const env = createContext({ document, window, location, MouseEvent: Event, Date: { now: () => time } });
+    const env = createContext({ document, window, location, URL, MouseEvent: Event, Date: { now: () => time } });
     const config = { ...JSON.parse(bridge.options), ...options };
     const start = new Script(bridge.start.replace(bridge.options, () => JSON.stringify(config)));
     const next = new Script(bridge.next);
@@ -70,12 +70,42 @@ test('catalog ignores a placeholder when a lazy poster attribute is present', ()
 
 test('catalog chooses the largest MangaFire poster from srcset', () => {
     const card = '<a href="' + series + '"><img src="/images/placeholder.webp" ' +
-        'srcset="https://s.mfcdn.nl/images/poster/example@100.webp 100w, ' +
+        'srcset="https://s.mfcdn.nl/images/poster/different@100.webp 100w, ' +
             'https://s.mfcdn.nl/images/poster/example@400.webp 400w">' +
         '<span class="manga-row__title">Example</span></a>';
     const { run } = fixture('<section class="results"><span class="results__count">1 titles</span>' +
         card + '</section>', { action: 'catalog' });
     assert.deepEqual(run().items, [{ url: series, title: 'Example', cover: poster }]);
+});
+
+test('MangaFire does not turn empty srcset entries, loading icons or off-site artwork into covers', () => {
+    function catalog(attributes) {
+        const row = '<a href="' + series + '"><img ' + attributes + '>' +
+            '<span class="manga-card__title">Example</span></a>';
+        return fixture('<div class="results">' + row + '</div>', {action: 'catalog'}).run().items[0].cover;
+    }
+    assert.equal(catalog('src="" srcset=""'), '');
+    assert.equal(catalog('src="/loading.gif" data-src="data:image/gif;base64,blank"'), '');
+    assert.equal(catalog('src="//bad.invalid/images/poster/fake.webp" data-src="' + posterThumb + '"'), poster);
+    assert.equal(catalog('src="/covers/other.webp"'), base + '/covers/other.webp?mf_cover=1.6.13');
+    assert.equal(catalog('srcset="' + posterThumb + ' 2x, https://mfcdn.nl/images/poster/other@50.webp 1x"'), poster);
+});
+
+test('duplicate MangaFire cards keep the full poster in either order and refresh its cache parameter once', () => {
+    const card = src => '<a href="' + series + '"><img src="' + src +
+        '"><span class="manga-row__title">Example</span></a>';
+    for (const rows of [[poster, '/loading.gif'], [poster, posterThumb.replace('example', 'stale')],
+        [posterThumb.replace('example', 'stale'), poster]]) {
+        const result = fixture('<div class="results">' + rows.map(card).join('') + '</div>', { action: 'catalog' }).run();
+        assert.deepEqual(result.items, [{ url: series, title: 'Example', cover: poster }]);
+    }
+    const versioned = posterThumb + '?crop=40&amp;mf_cover=old&amp;mf_cover=twice#art';
+    const updated = fixture(header.replace(poster, versioned), { chapters: false }).run().info.cover;
+    const url = new URL(updated);
+    assert.equal(url.host, 'mfcdn.nl');
+    assert.equal(url.pathname, '/images/poster/example.webp');
+    assert.equal(url.searchParams.get('crop'), '40');
+    assert.deepEqual(url.searchParams.getAll('mf_cover'), ['1.6.13']);
 });
 
 test('no search results is a successful empty page, not an error or a loading screen', () => {
@@ -102,6 +132,18 @@ test('series metadata is independent of chapter loading', () => {
     assert.equal(info.status, 'Releasing');
     assert.equal(info.description, 'A story.');
     assert.equal(info.genres, 'Action');
+    assert.equal(info.cover, poster);
+});
+
+test('alternative names are optional, preserve punctuation, and skip exact repeats', () => {
+    const alt = '<button aria-label="Alternative titles"><span class="hero__alt-text">' +
+        'Example / Blue, Grey / 겨울 / Blue, Grey / Writer/Artist</span></button>';
+    const html = header.replace('</h1>', '</h1>' + alt);
+    for (const showAliases of [false, true]) {
+        const info = fixture(html, {chapters: false, showAliases}).run().info;
+        assert.equal(info.description, 'A story.' + (showAliases ?
+            '\n\nAlternative titles\nBlue, Grey\n겨울\nWriter/Artist' : ''));
+    }
 });
 
 function library(count, previous = [], { busy, urlFor = i => series + '/chapter/x' + i, bridge,
@@ -202,6 +244,26 @@ test('a stale library of only 20 releases cannot hide a new last page', () => {
     assert.deepEqual(f.visited, [1, 2]);
 });
 
+test('a late chapter pager cannot truncate saved MangaFire history', () => {
+    const f = library(42, [], { busy: false, preferences: {savedCount: 41} });
+    const nav = f.document.querySelector('nav');
+    const button = nav.lastElementChild;
+    button.remove();
+    assert.equal(f.step().state, 'wait');
+    assert.equal(f.step(900).state, 'wait');
+    nav.appendChild(button);
+    assert.equal(f.run().chapters.length, 42);
+    assert.deepEqual(f.visited, [1, 2, 3]);
+    const single = library(20, [], { busy: false });
+    assert.equal(single.step().state, 'wait');
+    assert.equal(single.run().chapters.length, 20);
+});
+
+test('MangaFire rejects a repeated chapter link on the next page while keeping different releases', () => {
+    const f = library(38, [], { busy: false, urlFor: i => series + '/chapter/x' + (i === 30 ? 6 : i) });
+    assert.match(f.run().message, /moved|repeat/i);
+});
+
 test('release controls keep both by default and merge across a page boundary only on request', () => {
     const release = i => i === 19 || i === 20
         ? { label: 'Ch. 25.5', official: i === 20, volume: 'Vol 2' } : {};
@@ -256,30 +318,107 @@ test('merged history can resume only against the filtered release order', () => 
     assert.deepEqual(update.chapters.concat(first.slice(update.resume)), first);
 });
 
-test('language filter selects the requested edition and restores the original preference', () => {
-    const f = library(6);
-    const chooser = f.document.querySelector('.chapters__toolbar button');
-    const value = chooser.querySelector('span');
-    value.textContent = 'All languages';
+function dropdown(f, button, initial, choices) {
+    const value = button.querySelector('span');
     const changes = [];
-    chooser.addEventListener('click', () => {
-        chooser.setAttribute('aria-expanded', 'true');
-        for (const name of ['All languages', 'English', 'French']) {
+    value.textContent = initial;
+    button.addEventListener('click', () => {
+        if (button.getAttribute('aria-expanded') === 'true') {
+            button.setAttribute('aria-expanded', 'false');
+            for (const opt of button.parentElement.querySelectorAll('[role=option]')) opt.remove();
+            return;
+        }
+        button.setAttribute('aria-expanded', 'true');
+        for (const name of choices) {
             const item = f.document.createElement('button');
             item.setAttribute('role', 'option');
             item.textContent = name;
             item.addEventListener('mousedown', () => {
                 changes.push(name);
                 value.textContent = name;
-                chooser.setAttribute('aria-expanded', 'false');
-                for (const opt of chooser.parentElement.querySelectorAll('[role=option]')) opt.remove();
+                button.setAttribute('aria-expanded', 'false');
+                for (const opt of button.parentElement.querySelectorAll('[role=option]')) opt.remove();
             });
-            chooser.parentElement.appendChild(item);
+            button.parentElement.appendChild(item);
         }
     });
+    return changes;
+}
+
+function addType(f, initial, values = ['All types', 'Official', 'Unofficial']) {
+    const type = f.document.createElement('div');
+    type.innerHTML = '<button aria-label="Chapter type: ' + initial + '"><span class="dropdown__value"></span></button>';
+    f.document.querySelector('.chapters__toolbar').appendChild(type);
+    return dropdown(f, type.querySelector('button'), initial, values);
+}
+
+test('language filter selects the requested edition and restores the original preference', () => {
+    const f = library(6);
+    const changes = dropdown(f, f.document.querySelector('.chapters__toolbar button'),
+        'All languages', ['All languages', 'English', 'French']);
     assert.equal(f.run().chapters.length, 6);
     assert.deepEqual(changes, ['English', 'All languages']);
 });
+
+test('both chapter types stay available when the site remembers a single edition', () => {
+    for (const type of ['Official', 'Unofficial', 'All types']) {
+        const f = library(42, [], {busy: false, release: i => ({official: i % 2 === 0})});
+        const lang = dropdown(f, f.document.querySelector('.chapters__toolbar button'), 'French', ['English', 'French']);
+        const changes = addType(f, type);
+        const result = f.run();
+        assert.equal(result.chapters.length, 42);
+        assert.equal(result.chapters.filter(c => c.official).length, 21);
+        assert.deepEqual(lang, ['English', 'French']);
+        assert.deepEqual(changes, type === 'All types' ? [] : ['All types', type]);
+    }
+});
+
+test('a later chapter error restores the site type and a missing All types option stops the update', () => {
+    const urls = i => series + '/chapter/x' + (i === 21 ? 9 : i);
+    const f = library(44, [], {busy: false, urlFor: urls});
+    const changes = addType(f, 'Unofficial');
+    assert.match(f.run().message, /moved between pages/);
+    assert.deepEqual(changes, ['All types', 'Unofficial']);
+    const incomplete = library(4);
+    addType(incomplete, 'Official', ['Official', 'Unofficial']);
+    assert.match(incomplete.run().message, /All types/);
+    const filtered = library(1);
+    const input = filtered.document.createElement('input');
+    input.setAttribute('aria-label', 'Find chapter by number');
+    input.value = '15';
+    filtered.document.querySelector('.chapters__toolbar').appendChild(input);
+    assert.match(filtered.run().message, /chapter number/);
+});
+
+test('oldest first never splices a saved tail into an ascending chapter list', () => {
+    const saved = Array.from({length: 50}, (_, i) => series + '/chapter/x' + i);
+    const f = library(50, saved, {busy: false, release: i => ({label: 'Ch. ' + (i + 1)})});
+    const sort = f.document.createElement('button');
+    sort.setAttribute('class', 'chapters__sort');
+    sort.setAttribute('aria-label', 'Oldest first');
+    f.document.querySelector('.chapters__toolbar').appendChild(sort);
+    const result = f.run();
+    assert.equal(result.resume, 0);
+    assert.deepEqual(f.visited, [1, 2, 3]);
+    assert.deepEqual(result.chapters.map(row => row.url), [...saved].reverse());
+    const mixed = library(42, [], {busy: false});
+    assert.equal(mixed.step().progress, 'chapters 2');
+    mixed.document.querySelector('.chapters__toolbar').appendChild(sort.cloneNode(true));
+    assert.match(mixed.run().message, /sort order changed/);
+});
+
+test('an unfinished partial first page cannot replace a known multi-page library', () => {
+    const f = library(49, [], {busy: false, preferences: {savedCount: 48}});
+    f.document.querySelector('nav').innerHTML = '';
+    for (const node of [...f.list.children].slice(8)) node.remove();
+    assert.equal(f.step().state, 'wait');
+    assert.equal(f.step(900).state, 'wait');
+    f.setPage(1);
+    assert.equal(f.run().chapters.length, 49);
+    const stalled = library(5, [], {busy: false, preferences: {savedCount: 100}});
+    assert.match(stalled.run().message, /full saved chapter list/);
+});
+
 
 const img = i => 'https://o48.mfcdn1.xyz/mf/page-' + i + '.webp';
 function lazyReader(length, radius = 4, bridge = source) {
@@ -314,6 +453,91 @@ test('a reader mounting one image at a time does not jump past missing pages', (
     const f = lazyReader(24, 0);
     const pages = f.run(24).pages;
     assert.deepEqual(pages, Array.from({ length: 24 }, (_, i) => img(i + 1)));
+});
+
+test('MangaFire restores the starting page with reversed progress controls', () => {
+    const f = lazyReader(41, 2);
+    const bar = f.document.querySelector('#progress');
+    const controls = Array.from(bar.children);
+    const moves = [];
+    controls[10].classList.add('reader-progress__segment--active');
+    controls[10].click();
+    controls.forEach((element, index) => element.addEventListener('click', () => moves.push(index + 1)));
+    bar.replaceChildren(...controls.reverse());
+    assert.deepEqual(f.run(80).pages, Array.from({ length: 41 }, (_, i) => img(i + 1)));
+    assert.equal(moves.at(-1), 11);
+});
+
+test('MangaFire uses the mounted window when resuming far from page one, even with aria labels only', () => {
+    for (const dataLabels of [true, false]) {
+        const f = lazyReader(299, 3);
+        const bar = f.document.querySelector('#progress');
+        const controls = Array.from(bar.children);
+        const moves = [];
+        controls[178].classList.add('reader-progress__segment--active');
+        controls[178].click();
+        controls.forEach((element, index) => {
+            if (!dataLabels) element.removeAttribute('data-label');
+            element.addEventListener('click', () => moves.push(index + 1));
+        });
+        bar.replaceChildren(...controls.reverse());
+        assert.deepEqual(f.run(45).pages, Array.from({ length: 299 }, (_, i) => img(i + 1)));
+        assert.equal(moves.at(-1), 179);
+        assert.ok(moves.length <= Math.ceil(299 / 7) + 2);
+    }
+});
+
+test('MangaFire revisits a gap and uses smaller jumps if the mounted window shrinks', () => {
+    const f = lazyReader(34, 3);
+    const moves = [];
+    for (const element of f.document.querySelectorAll('.reader-progress__segment')) {
+        const target = Number(element.getAttribute('data-label'));
+        element.addEventListener('click', () => {
+            moves.push(target);
+            for (const picture of f.document.querySelectorAll('.reader-page__image')) {
+                if (picture.getAttribute('alt') !== 'Page ' + target) picture.remove();
+            }
+        });
+    }
+    assert.deepEqual(f.run(36).pages, Array.from({length: 34}, (_, i) => img(i + 1)));
+    assert.deepEqual(moves.slice(0, 2), [8, 5]);
+    assert.equal(moves.at(-1), 1);
+});
+
+test('MangaFire waits for real image URLs, a stable strip and a complete advertised count', () => {
+    const f = lazyReader(3);
+    const second = f.document.querySelector('[alt="Page 2"]');
+    second.setAttribute('src', 'https://mfcdn.nl/loading.gif');
+    second.setAttribute('data-src', img(2));
+    assert.deepEqual(f.run().pages, [img(1), img(2), img(3)]);
+    const strip = fixture('<main class="reader"><div class="reader-page">' +
+        '<img class="reader-page__image" alt="Page 1" src="' + img(1) + '"></div>' +
+        '<div class="reader-ending"></div></main>', { action: 'reader' });
+    assert.equal(strip.step().state, 'wait');
+    const image = strip.document.querySelector('.reader-page').cloneNode(true);
+    image.firstElementChild.setAttribute('alt', 'Page 2');
+    image.firstElementChild.setAttribute('src', img(2));
+    strip.document.querySelector('.reader-ending').before(image);
+    assert.equal(strip.step().state, 'wait');
+    assert.deepEqual(strip.step(500).pages, [img(1), img(2)]);
+    const changed = lazyReader(10, 1);
+    assert.equal(changed.step().state, 'wait');
+    changed.document.querySelector('[data-label="1"]').setAttribute('aria-label', 'Page 1 of 3');
+    assert.match(changed.step().message, /count changed/i);
+});
+
+test('MangaFire page requests tolerate renamed slugs and reject a redirect to another chapter', () => {
+    const requested = series + '/chapter/one';
+    const html = '<main class="reader"><button class="reader-progress__segment" data-label="1" ' +
+        'aria-label="Page 1 of 1"></button><img class="reader-page__image" alt="Page 1" src="' + img(1) + '"></main>';
+    for (const [actual, allowed] of [['/title/abc-renamed/chapter/one/', true],
+        [series + '/chapter/two', false], ['/title/different/chapter/one', false]]) {
+        const f = fixture(html, { action: 'reader', path: requested });
+        f.location.pathname = actual;
+        const result = f.run();
+        if (allowed) assert.deepEqual(result.pages, [img(1)]);
+        else assert.match(result.message, /chapter/i);
+    }
 });
 
 // Virtual clock, not a network or iPhone benchmark. The first page is ready

@@ -31,6 +31,8 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
     override val lang = "en"
     override val supportsLatest = true
     private val saved by lazy { Options(id) }
+    private val reads = InFlightRequests()
+    private val previews = if (MERGE_TITLES) EditionPreview() else null
     private val browser: Browser get() = supplied ?: transport(this, saved)
     override val baseUrl: String get() = if (IS_COMIX) saved.home else ORIGINS.first()
     override fun getHomeUrl(): String = if (SERIES == "webtoon") "$baseUrl/home/" else baseUrl
@@ -44,77 +46,83 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
     }
     override fun getFilterList() = filters(saved.rating)
     private fun request(operation: String) = JSONObject().put("action", operation).put("fullCovers", saved.fullCovers)
-        .apply { if (operation == "series" && saved.showAliases) put("showAliases", true) }
+        .apply {
+            if (operation == "series") {
+                put("chapters", false)
+                if (saved.showAliases) put("showAliases", true)
+            }
+        }
 
-    private data class MergeCandidate(val manga: SManga, val details: SManga)
+    private suspend fun readPage(url: String, options: JSONObject) =
+        reads.read(url, options, SERIES != "series" || saved.webView) { browser.read(url, options) }
 
     /** Merge only exact-title candidates whose series metadata confirms the same work. */
     private suspend fun mergeExactTitles(items: List<SManga>): List<SManga> {
         if (!saved.mergeTitles || SERIES != "series") return items
-        val groups = items.groupBy { exactMergeKey(it.title) }
-        if (groups.values.none { it.size > 1 }) return items
-        val candidates = coroutineScope {
-            groups.values.filter { it.size > 1 }.flatMap { group ->
+        val replacements = mutableMapOf<String, SManga>()
+        val absorbed = hashSetOf<String>()
+        for ((key, group) in items.groupBy { exactMergeKey(it.title) }) {
+            if (group.size < 2 || key.isBlank()) continue
+            val address = mergedTitleUrl(group.map { it.url })
+            previews?.forget(address)
+            val direct = !saved.webView
+            val full = saved.fullCovers
+            val candidates = coroutineScope {
                 group.map { item -> async {
                     try {
-                        val path = titlePath(item.url) ?: return@async null
-                        val info = browser.read(baseUrl + path, request("series")).getJSONObject("info")
-                        val details = mapTitle(info, true)
-                        if (exactMergeKey(details.title) != exactMergeKey(item.title)) null else MergeCandidate(item, details)
+                        val query = request("series").put("chapters", direct).put("fullCovers", full)
+                        val page = readPage(baseUrl + item.url, query)
+                        val details = mapTitle(page.optJSONObject("info") ?: return@async null, true)
+                        if (details.url != item.url || exactMergeKey(details.title) != key) return@async null
+                        details to page
                     } catch (_: IOException) {
                         null
                     }
                 } }.awaitAll().filterNotNull()
             }
-        }
-        val byUrl = candidates.associateBy { it.manga.url }
-        val output = ArrayList<SManga>(items.size)
-        for ((key, group) in groups) {
-            val matched = group.mapNotNull { byUrl[it.url] }
-            if (matched.size < 2 || matched.size != group.size || key.isBlank() || !mergeCreditsMatch(matched)) {
-                output += group
-            } else {
-                output += mergedManga(matched)
+            if (candidates.size != group.size) continue
+            val details = candidates.map { it.first }
+            if (!mergeCreditsMatch(details)) continue
+            val label = details.map { mergeNormalizedTitle(it.title) }.minBy { it.length }
+            val cover = (details + group).fold<SManga, String?>(null) { best, item ->
+                preferCover(best, item.thumbnail_url, full)
             }
+            replacements[group.first().url] = mergedDetails(address, label, details, cover).apply {
+                if (saved.showAliases) appendDistrictAliases(candidates.map { it.second.getJSONObject("info") })
+            }
+            if (direct) previews?.remember(address, full, candidates.associate { it.first.url to it.second })
+            group.drop(1).mapTo(absorbed) { it.url }
         }
-        return output
+        // Keep the first card's position. A missing or ambiguous credit must
+        // leave every unrelated and unmerged result in its original place.
+        if (absorbed.isEmpty()) return items
+        return items.filterNot { it.url in absorbed }.map { replacements[it.url] ?: it }
     }
 
-    private fun mergeCreditsMatch(group: List<MergeCandidate>): Boolean {
-        val authors = group.map { exactMergeKey(it.details.author.orEmpty()) }.distinct()
+    private fun mergeCreditsMatch(group: List<SManga>): Boolean {
+        val authors = group.map { creditKey(it.author) }.distinct()
         if (authors.size != 1 || authors.single().isBlank()) return false
-        val artists = group.map { exactMergeKey(it.details.artist.orEmpty()) }.filter(String::isNotBlank).distinct()
+        val artists = group.map { creditKey(it.artist) }.filter(String::isNotBlank).distinct()
         return artists.size <= 1
     }
 
-    private fun mergedManga(group: List<MergeCandidate>): SManga {
-        val cleanTitle = group.map { mergeNormalizedTitle(it.details.title) }.filter(String::isNotBlank)
-            .minByOrNull { it.length } ?: group.first().manga.title
-        val first = group.first().details
+    private fun mergedDetails(address: String, label: String, group: List<SManga>, cover: String?): SManga {
         return SManga.create().apply {
-            url = mergedTitleUrl(group.map { it.manga.url }) ?: group.first().manga.url
-            title = cleanTitle
-            thumbnail_url = group.map { it.details.thumbnail_url ?: it.manga.thumbnail_url }
-                .firstOrNull { !it.isNullOrBlank() }
-            author = group.mapNotNull { it.details.author?.takeIf(String::isNotBlank) }.distinct().joinToString(", ").ifBlank { null }
-            artist = group.mapNotNull { it.details.artist?.takeIf(String::isNotBlank) }.distinct().joinToString(", ").ifBlank { null }
-            description = group.mapNotNull { it.details.description?.takeIf(String::isNotBlank) }.distinct().joinToString("\n\n").ifBlank { null }
-            genre = group.mapNotNull { it.details.genre?.takeIf(String::isNotBlank) }.flatMap { it.split(", ") }
+            url = address
+            title = label
+            thumbnail_url = cover
+            author = group.first().author
+            artist = group.firstOrNull { creditKey(it.artist).isNotEmpty() }?.artist
+            description = group.mapNotNull { it.description }.distinct().joinToString("\n\n").ifBlank { null }
+            genre = group.mapNotNull { it.genre }.flatMap { it.split(", ") }
                 .map(String::trim).filter(String::isNotBlank).distinct().joinToString(", ").ifBlank { null }
-            status = group.map { it.details.status }.firstOrNull { it != SManga.UNKNOWN } ?: first.status
+            status = group.map { it.status }.firstOrNull { it != SManga.UNKNOWN } ?: SManga.UNKNOWN
             initialized = true
         }
     }
 
     private fun chapterCount(payload: JSONObject): Int =
         payload.optJSONArray("chapterUrls")?.length() ?: payload.optJSONArray("chapters")?.length() ?: 0
-
-    private fun chapterUrlSet(payload: JSONObject): Set<String> {
-        val packed = payload.optJSONArray("chapterUrls")
-        if (packed != null) return (0 until packed.length()).mapTo(hashSetOf()) { packed.getString(it) }
-        val rows = payload.optJSONArray("chapters") ?: return emptySet()
-        return (0 until rows.length()).mapTo(hashSetOf()) { rows.getJSONObject(it).getString("url") }
-    }
 
     private inline fun forEachChapter(payload: JSONObject, block: (String, String, String, String, Boolean) -> Unit) {
         val urls = payload.optJSONArray("chapterUrls")
@@ -147,46 +155,52 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
         val path = titlePath(raw)
         if (path != null) {
             if (page != 1) return MangasPage(emptyList(), false)
-            val item = browser.read(baseUrl + path, request("series")).getJSONObject("info")
-            return MangasPage(listOf(mapTitle(item, true)), false)
-        }
-        val linked = if (IS_COMIX) browseLink(raw, baseUrl, page, saved.rating) else null
-        if (linked != null) return browse(page, "", FilterList(), linked = linked)
-        // Never send a URL for a different source (or its query string) to search.
-        if (raw.startsWith("https://", true) || raw.startsWith("http://", true)) return MangasPage(emptyList(), false)
-        val term = if (saved.rank) normalizedTitle(raw) else raw
-        var results = browse(page, term, filters)
-        // Some Madara sites hide mature titles unless adult=1 is explicit,
-        // even when the source default is All ratings. Keep normal searches
-        // to one request when an exact title is already present. If the first
-        // page only contains unrelated matches, add the explicit mature retry
-        // so bulk migration can still find the intended title.
-        val requestedRating = filters.filterIsInstance<Choice>()
-            .firstOrNull { it.name == "Content rating" }?.value() ?: saved.rating
-        // MangaDistrict hides mature titles from its normal search. ToonGod's
-        // alias-aware result cards cover alternate names, so retry that source
-        // only when the first request was genuinely empty.
-        val needsMatureRetry = results.mangas.isEmpty() ||
-            (SERIES == "series" && results.mangas.none { matchKey(it.title) == matchKey(term) })
-        if (!IS_COMIX && page == 1 && term.isNotBlank() && requestedRating == "all" &&
-            needsMatureRetry &&
-            saved.rank && filters.none { it.name == "Sort by" && it.state != 0 }) {
-            val mature = browse(page, term, filters, ratingOverride = "1")
-            if (results.mangas.isEmpty()) results = mature
-            else if (mature.mangas.isNotEmpty()) {
-                results = MangasPage(
-                    (mature.mangas + results.mangas).distinctBy { it.url },
-                    results.hasNextPage || mature.hasNextPage,
-                )
+            val item = readPage(baseUrl + path, request("series")).getJSONObject("info")
+            if (!sameTitle(path, titlePath(item.getString("url")))) throw IOException("Unexpected $name series change.")
+            val details = mapTitle(item, true).apply {
+                if (SERIES == "series" && saved.showAliases) appendDistrictAliases(listOf(item))
             }
+            return MangasPage(listOf(details), false)
         }
-        if (!saved.rank || page > 1 || term.isBlank() ||
-            filters.any { it.name == "Sort by" && it.state != 0 }) return results
-        val key = matchKey(term)
+        // Never send a URL for a different source (or its query string) to search.
+        if (looksLikeLink(raw)) {
+            val linked = if (IS_COMIX) browseLink(raw, baseUrl, page, saved.rating, ORIGINS)
+                else madaraLink(raw, baseUrl, page, saved.rating)
+            return if (linked != null) browse(page, "", FilterList(), linked = linked) else MangasPage(emptyList(), false)
+        }
+        val rank = saved.rank
+        val term = if (rank) searchTitle(raw) else raw
+        val key = if (rank && page == 1 && term.isNotBlank() &&
+            filters.none { it.name == "Sort by" && it.state != 0 }) matchKey(term) else ""
+        // Resolve the rating once. A populated All ratings filter must not
+        // overwrite the explicit rating used for a migration retry.
+        val rating = filters.filterIsInstance<Choice>()
+            .firstOrNull { it.name == "Content rating" }?.value() ?: saved.rating
+        val results = browse(page, term, filters, rating = rating, queryKey = key)
         if (key.isEmpty()) return results
-        val (exact, others) = results.mangas.partition { matchKey(it.title) == key }
-        val ranked = if (SERIES == "series" && exact.size > 1) {
-            val requested = editionLabels(raw).ifEmpty { setOf(saved.edition).filter(String::isNotEmpty).toSet() }
+        val (primary, others) = results.mangas.partition { matchKey(it.title) == key }
+        if (primary.isNotEmpty()) return MangasPage(rankEditions(primary, raw) + others, results.hasNextPage)
+        // ToonGod already ranks aliases on nonempty cards. MangaDistrict
+        // can omit an exact match while returning unrelated titles.
+        if (IS_COMIX || rating != "all" || (SERIES != "series" && others.isNotEmpty())) return results
+        val retry = try {
+            browse(page, term, filters, rating = "1", queryKey = key)
+        } catch (e: IOException) {
+            if (others.isEmpty()) throw e
+            return results
+        }
+        val (exact, extra) = retry.mangas.partition { matchKey(it.title) == key }
+        val ranked = rankEditions(exact, raw)
+        if (others.isEmpty()) return MangasPage(ranked + extra, retry.hasNextPage)
+        // Only add exact candidates from the supplemental search. Later
+        // pages still follow the original site's pagination and order.
+        if (exact.isEmpty()) return results
+        return MangasPage((ranked + others).distinctBy { it.url }, results.hasNextPage)
+    }
+
+    private fun rankEditions(exact: List<SManga>, raw: String): List<SManga> {
+        return if (SERIES == "series" && exact.size > 1) {
+            val requested = editionLabels(raw).ifEmpty { saved.edition.split('+').filter(String::isNotEmpty).toSet() }
             if (requested.isEmpty()) exact else exact.sortedBy { item ->
                 val labels = editionLabels(item.title)
                 when {
@@ -196,24 +210,22 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
                 }
             }
         } else exact
-        return MangasPage(ranked + others, results.hasNextPage)
     }
 
     private suspend fun browse(page: Int, term: String, filters: FilterList, order: String = "",
-                               linked: String? = null, ratingOverride: String? = null): MangasPage {
+                               linked: String? = null, rating: String = saved.rating, queryKey: String = ""): MangasPage {
         val origin = baseUrl
-        val rating = ratingOverride ?: saved.rating
         val url = linked ?: catalogUrl(origin, page, term, filters, rating, order)
-        val options = request("catalog").put("page", page)
-        val alias = if (SERIES == "webtoon" && page == 1 && term.isNotBlank() && saved.rank &&
-            filters.none { it.name == "Sort by" && it.state != 0 }) matchKey(term) else ""
-        if (alias.isNotEmpty()) options.put("matchAliases", true)
-        var response = browser.read(url, options)
+        val alias = if (SERIES == "webtoon") queryKey else ""
+        fun options() = request("catalog").put("page", page).apply {
+            if (alias.isNotEmpty()) put("matchAliases", true)
+        }
+        var response = readPage(url, options())
         val alternate = if (alias.isNotEmpty() && response.getJSONArray("items").length() == 0)
             alternateApostrophes(term) else null
         if (alternate != null) {
             val retry = catalogUrl(origin, page, alternate, filters, rating, order)
-            response = browser.read(retry, options)
+            response = readPage(retry, options())
         }
         val entries = response.getJSONArray("items")
         val rows = (0 until entries.length()).map { entries.getJSONObject(it) }
@@ -226,7 +238,7 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
         val ordered = when {
             // A retry only supplies exact first-page migration candidates.
             alternate != null -> rows.filter { matchKey(it.getString("title")) == alias || hasAlias(it) }
-            alias.isNotEmpty() -> rows.sortedBy { if (hasAlias(it)) 0 else 1 }
+            alias.isNotEmpty() -> rows.partition(::hasAlias).let { (matching, rest) -> matching + rest }
             else -> rows
         }
         val results = mergeExactTitles(ordered.map { mapTitle(it, false) }.distinctBy { it.url })
@@ -240,40 +252,44 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
         if (mergedPaths != null) return updateMergedTitle(manga, chapters, fetchDetails, fetchChapters, mergedPaths)
         val regularPath = titlePath(manga.url) ?: throw IOException("Invalid $name title address.")
         val options = request("series").put("chapters", fetchChapters)
-        if (IS_COMIX && fetchChapters && chapters.isNotEmpty()) options.put("savedCount", chapters.size)
+        if (fetchChapters && chapters.isNotEmpty()) options.put("savedCount", chapters.size)
         val now = System.currentTimeMillis()
         val merge = saved.merge
         val reuse = fetchChapters && saved.fast && !merge
-        val stamp = if (reuse) checkedHistory(chapters, regularPath, now) else null
+        val labelUnknown = saved.labelUnknown
+        val stamp = if (reuse) checkedHistory(chapters, regularPath, now, labelUnknown) else null
         if (stamp != null) {
-            options.put("previous", JSONArray(chapters.take(80).map { it.url })).put("previousCount", chapters.size)
+            options.put("previous", JSONArray(chapters.take(80).map { it.currentChapter() })).put("previousCount", chapters.size)
         }
-        val url = baseUrl + regularPath
-        var payload = browser.read(url, options)
+        val url = baseUrl + manga.currentTitle(regularPath)
+        var payload = readPage(url, options)
         val cut = payload.optInt("resume")
-        if (stamp != null && cut in 20 until chapters.size && cut <= 80) {
-            // A re-sorted release may have moved into the new pages from
-            // beyond the 80 links sent to the WebView. Drop the shortcut
-            // and read once in full if a link reappears in the saved tail.
-            val urls = chapterUrlSet(payload)
-            if (chapters.asSequence().drop(cut).any { it.url in urls }) {
-                options.remove("previous")
-                options.remove("previousCount")
-                payload = browser.read(url, options)
-            }
+        if (stamp != null && cut in 20 until chapters.size && cut <= 80 &&
+            overlapsHistory(payload, options.getJSONArray("previous"), chapters, cut) { it.comixId() ?: it }
+        ) {
+            options.remove("previous")
+            options.remove("previousCount")
+            payload = readPage(url, options)
         }
         val info = payload.getJSONObject("info")
-        if (titlePath(info.getString("url")) != regularPath) throw IOException("Unexpected $name series change.")
-        val details = if (fetchDetails) mapTitle(info, true) else manga
+        val returnedPath = titlePath(info.getString("url"))
+        if (returnedPath == null || !sameTitle(regularPath, returnedPath)) throw IOException("Unexpected $name series change.")
+        val details = if (fetchDetails) mapTitle(info, true).apply {
+            if (IS_COMIX) retainComixTitle(manga, regularPath)
+            if (SERIES == "series") thumbnail_url = refreshedCover(manga.thumbnail_url, thumbnail_url, saved.fullCovers)
+            if (SERIES == "series" && saved.showAliases) appendDistrictAliases(listOf(info))
+        } else manga
         if (!fetchChapters) return SMangaUpdate(details, chapters)
-        val dates = ChapterDates(now, if (IS_COMIX) chapters.associateBy { it.url } else emptyMap())
+        val dates = ChapterDates(now, chapters)
         if (chapterCount(payload) == 0 && chapters.isNotEmpty())
             throw IOException("$name returned no releases for this saved title. Please retry.")
         val edition = if (saved.showEdition) editionLabel(info.getString("title")) else null
         val current = ArrayList<SChapter>(chapterCount(payload))
+        val links = if (IS_COMIX) ComixLinks(regularPath, chapters) else null
         forEachChapter(payload) { urlValue, nameValue, dateValue, groupValue, officialValue ->
-            current += mapChapter(urlValue, nameValue, dateValue, groupValue, regularPath, dates, officialValue).apply {
+            current += mapChapter(urlValue, nameValue, dateValue, groupValue, returnedPath, dates, officialValue, links).apply {
                 if (scanlator == null && edition != null) scanlator = edition
+                if (scanlator == null && labelUnknown) scanlator = "Unknown Group"
             }
         }
         val resume = payload.optInt("resume")
@@ -289,7 +305,7 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
             merge -> mergeReleases(combined, saved.preferOfficial)
             // A manual full scan also establishes fresh history. Re-enabling
             // fast refresh should not require a second complete download.
-            IS_COMIX && combined.size > 20 -> markHistory(combined, if (resume == 0) now else requireNotNull(stamp))
+            IS_COMIX && combined.size > 20 -> markHistory(combined, if (resume == 0) now else requireNotNull(stamp), labelUnknown)
             else -> combined
         }
         return SMangaUpdate(details, visible)
@@ -297,56 +313,62 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
 
     private suspend fun updateMergedTitle(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean,
                                           fetchChapters: Boolean, paths: List<String>): SMangaUpdate {
-        val payloads = coroutineScope {
+        val ready = if (fetchChapters) previews?.take(manga.url, paths, saved.fullCovers,
+            chapters.isEmpty() && saved.mergeTitles && !saved.webView) else null
+        val payloads = ready ?: coroutineScope {
             paths.map { path -> async {
-                browser.read(baseUrl + path, request("series").put("chapters", fetchChapters))
+                val options = request("series").put("chapters", fetchChapters)
+                if (fetchChapters && chapters.isNotEmpty())
+                    options.put("savedCount", chapters.count { it.url.startsWith(path) })
+                readPage(baseUrl + path, options)
             } }.awaitAll()
         }
-        payloads.forEachIndexed { index, payload ->
-            if (titlePath(payload.getJSONObject("info").getString("url")) != paths[index])
+        val editions = payloads.mapIndexed { index, payload ->
+            val item = mapTitle(payload.getJSONObject("info"), true)
+            if (item.url != paths[index])
                 throw IOException("Unexpected $name series change.")
+            if (fetchChapters && chapterCount(payload) == 0 && chapters.any { it.url.startsWith(item.url) })
+                throw IOException("$name returned no releases for a saved edition. Please retry.")
+            item
         }
+        if (editions.map { exactMergeKey(it.title) }.distinct().size != 1 || !mergeCreditsMatch(editions))
+            throw IOException("The titles or credits of these editions no longer match. Check them in WebView.")
         val details = if (!fetchDetails) manga else {
-            val mapped = payloads.map { mapTitle(it.getJSONObject("info"), true) }
-            SManga.create().apply {
-                url = manga.url
-                title = manga.title
-                thumbnail_url = manga.thumbnail_url ?: mapped.firstOrNull { !it.thumbnail_url.isNullOrBlank() }?.thumbnail_url
-                author = mapped.mapNotNull { it.author?.takeIf(String::isNotBlank) }.distinct().joinToString(", ").ifBlank { null }
-                artist = mapped.mapNotNull { it.artist?.takeIf(String::isNotBlank) }.distinct().joinToString(", ").ifBlank { null }
-                genre = mapped.mapNotNull { it.genre?.takeIf(String::isNotBlank) }.flatMap { it.split(", ") }
-                    .map(String::trim).filter(String::isNotBlank).distinct().joinToString(", ").ifBlank { null }
-                description = mapped.mapNotNull { it.description?.takeIf(String::isNotBlank) }.distinct().joinToString("\n\n").ifBlank { null }
-                status = mapped.map { it.status }.firstOrNull { it != SManga.UNKNOWN } ?: SManga.UNKNOWN
-                initialized = true
+            val full = saved.fullCovers
+            val cover = editions.fold(imageUrl(manga.thumbnail_url, false)) { best, item ->
+                preferCover(best, item.thumbnail_url, full)
+            }
+            mergedDetails(manga.url, manga.title, editions, cover).apply {
+                if (saved.showAliases) appendDistrictAliases(payloads.map { it.getJSONObject("info") })
             }
         }
         if (!fetchChapters) return SMangaUpdate(details, chapters)
-        val now = System.currentTimeMillis()
-        val current = payloads.flatMap { payload ->
-            val info = payload.getJSONObject("info")
-            val path = titlePath(info.getString("url")) ?: throw IOException("Invalid $name title address.")
-            val edition = mergedEditionLabel(info.getString("title"), path)
-            val rows = ArrayList<SChapter>(chapterCount(payload))
+        val dates = ChapterDates(System.currentTimeMillis(), chapters)
+        val labels = editions.associate { it.url to mergedEditionLabel(it.title, it.url) }
+        val current = ArrayList<SChapter>(payloads.sumOf { chapterCount(it) })
+        payloads.forEachIndexed { index, payload ->
+            val path = paths[index]
+            val label = labels.getValue(path)
+            val same = paths.filter { labels[it] == label }.sorted()
+            val edition = if (same.size == 1) label else "$label ${same.indexOf(path) + 1}"
             forEachChapter(payload) { urlValue, nameValue, dateValue, groupValue, officialValue ->
-                rows += mapChapter(urlValue, nameValue, dateValue, groupValue, path, ChapterDates(now), officialValue).apply {
+                current += mapChapter(urlValue, nameValue, dateValue, groupValue, path, dates, officialValue).apply {
                     scanlator = editionScanlator(scanlator, edition)
                 }
             }
-            rows
-        }.distinctBy { it.url }
+        }
         if (current.isEmpty() && chapters.isNotEmpty()) throw IOException("$name returned no releases for this saved title. Please retry.")
-        val sorted = current.sortedWith(compareByDescending<SChapter> { it.chapter_number }
+        val sorted = current.distinctBy { it.url }.sortedWith(compareByDescending<SChapter> { it.chapter_number }
             .thenByDescending { it.date_upload }.thenBy { it.url })
         return SMangaUpdate(details, sorted)
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> {
-        val path = chapterPath(chapter.url) ?: throw IOException("Invalid $name chapter address.")
+        val path = chapterPath(chapter.currentChapter()) ?: throw IOException("Invalid $name chapter address.")
         val url = baseUrl + path
         // A saved Madara paged view can otherwise supply only the first image.
         val reader = if (SERIES == "series") "$url?style=list" else url
-        val pages = browser.read(reader, request("reader")).getJSONArray("pages")
+        val pages = readPage(reader, request("reader")).getJSONArray("pages")
         if (pages.length() !in 1..5000) throw IOException("No complete page list on $name.")
         return (0 until pages.length()).map { number ->
             val image = imageUrl(pages.getString(number), true)
@@ -355,8 +377,9 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
         }
     }
 
-    override fun getMangaUrl(manga: SManga) = baseUrl + (titlePath(manga.url) ?: mergedTitlePaths(manga.url)?.firstOrNull() ?: "/$ARCHIVE/")
-    override fun getChapterUrl(chapter: SChapter) = baseUrl + chapterPath(chapter.url).orEmpty()
+    override fun getMangaUrl(manga: SManga) = baseUrl + (titlePath(manga.url)?.let { manga.currentTitle(it) }
+        ?: mergedTitlePaths(manga.url)?.firstOrNull() ?: "/$ARCHIVE/")
+    override fun getChapterUrl(chapter: SChapter) = baseUrl + chapterPath(chapter.currentChapter()).orEmpty()
 
     @Suppress("unused")
     protected fun chapterPageParse(response: Response): SChapter {
@@ -366,12 +389,13 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
 }
 
 private const val HISTORY = "comixweb.history"
-private fun orderOf(list: List<SChapter>) = "${list.size}:" + list.fold(1) { hash, ch -> hash * 31 + ch.url.hashCode() }
+private fun orderOf(list: List<SChapter>, labelUnknown: Boolean) =
+    "${list.size}:" + list.fold(1) { hash, ch -> hash * 31 + ch.url.hashCode() } + if (labelUnknown) ":groups" else ""
 
 // New releases change the order marker even on a partial refresh. Retain the
 // last full scan time and leave the host's old chapter objects untouched.
-private fun markHistory(list: List<SChapter>, checked: Long): List<SChapter> {
-    val marker = JsonPrimitive("$checked:" + orderOf(list))
+private fun markHistory(list: List<SChapter>, checked: Long, labelUnknown: Boolean): List<SChapter> {
+    val marker = JsonPrimitive("$checked:" + orderOf(list, labelUnknown))
     val tail = list.last()
     if (tail.memo[HISTORY] == marker) return list
     val copy = SChapter.create().apply {
@@ -385,10 +409,12 @@ private fun markHistory(list: List<SChapter>, checked: Long): List<SChapter> {
     return list.dropLast(1) + copy
 }
 
-private fun checkedHistory(list: List<SChapter>, path: String, now: Long): Long? {
+private fun checkedHistory(list: List<SChapter>, path: String, now: Long, labelUnknown: Boolean): Long? {
     if (list.size <= 20) return null
     val token = (list.last().memo[HISTORY] as? JsonPrimitive)?.content ?: return null
     val checked = token.substringBefore(':').toLongOrNull() ?: return null
-    if (now - checked !in 0L until 86_400_000L || token.substringAfter(':') != orderOf(list)) return null
-    return checked.takeIf { list.all { chapterPath(it.url, path) != null } }
+    if (now - checked !in 0L until 86_400_000L || token.substringAfter(':') != orderOf(list, labelUnknown)) return null
+    return checked.takeIf { list.all {
+        chapterPath(it.url, path) != null || chapterPath(it.url) != null && sameTitle(path, it.url.substringBeforeLast('/'))
+    } }
 }

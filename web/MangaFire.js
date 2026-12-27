@@ -13,39 +13,49 @@ function makeMangaFireReader(options) {
     const done = data => ({ state: 'done', ...data });
     const error = message => ({ state: 'error', message });
     const flag = el => (attr(one('img.flag', el), 'src').split('/').pop() || '').split('.')[0];
-    // MangaFire's catalog deliberately sends a 100x150 poster. Prefer the
-    // full poster URL, switch to the canonical CDN host, and add a versioned
-    // query so Tachimanga does not keep a previously cached thumbnail after an
-    // extension upgrade.
-    const highResolutionCover = url => {
-        const full = String(url || '')
-            .replace(/@\d+(?=\.[a-z0-9]+(?:[?#]|$))/i, '')
-            .replace(/^https:\/\/s\.mfcdn\.nl\b/i, 'https://mfcdn.nl');
-        if (!full) return '';
-        return full + (full.includes('?') ? '&' : '?') + 'mf_cover=1.6.13';
+    const cdn = /^(?:[a-z0-9-]+\.)*mfcdn\d*\.(?:nl|xyz)$/i;
+    const asset = raw => {
+        if (!raw || !raw.trim() || /^(?:data|blob|javascript):/i.test(raw)) return null;
+        try {
+            const url = new URL(raw, location.origin);
+            if (url.protocol !== 'https:' || url.port || url.username || url.password ||
+                (url.hostname !== 'mangafire.to' && !cdn.test(url.hostname)) || url.pathname === '/' ||
+                /\/(?:blank|placeholder|loading|transparent)\.(?:png|gif|webp|svg|jpe?g)$/i.test(url.pathname)) return null;
+            return url;
+        } catch (_) { return null; }
     };
-    const cover = el => {
+    // Compare the site's original candidates, including duplicate cards.
+    // Once an @100 thumbnail is expanded its original size is no longer visible.
+    const thumbnail = /@(\d+)(?=\.[a-z0-9]+$)/i;
+    function cover(el, best = null) {
         const img = one('img:not(.flag)', el);
-        const srcset = img ? ['data-srcset', 'srcset'].flatMap(key =>
-            attr(img, key).split(',').map(value => {
-                const parts = value.trim().split(/\s+/);
-                const width = Number((parts[1] || '').replace(/w$/, '')) || 0;
-                try { return [width, new URL(parts[0], location.origin).href]; }
-                catch (_) { return [width, parts[0] || '']; }
-            })).sort((a, b) => b[0] - a[0]).map(value => value[1]) : [];
-        const candidates = img ? [
-            ...srcset,
-            img.currentSrc,
-            img.getAttribute('src'),
-            attr(img, 'data-src'),
-            attr(img, 'data-original'),
-            attr(img, 'data-lazy-src'),
-            attr(img, 'data-original-src'),
-        ] : [];
-        // Ignore placeholders when a lazy-loaded poster URL is available.
-        const url = candidates.find(value => /\/images\/poster\//i.test(value || '') &&
-            !/placeholder|blank|transparent/i.test(value)) || candidates.find(Boolean) || '';
-        return highResolutionCover(url);
+        if (!img) return best;
+        const consider = (raw, width) => {
+            const url = asset(raw);
+            if (!url) return;
+            const poster = /\/images\/poster\//i.test(url.pathname);
+            const size = width || Number(thumbnail.exec(url.pathname)?.[1]) || Infinity;
+            if (!best || (poster && !best.poster) || (poster === best.poster && size > best.size))
+                best = {url, poster, size};
+        };
+        for (const key of ['data-srcset', 'srcset']) {
+            const entries = attr(img, key).trim();
+            for (const match of entries.matchAll(/(?:^|,\s*)(\S+)\s+(\d+(?:\.\d+)?)[wx]\s*(?=,|$)/g))
+                consider(match[1], Number(match[2]));
+        }
+        for (const key of ['data-original', 'data-original-src', 'data-src', 'data-lazy-src', 'src'])
+            consider(attr(img, key));
+        consider(img.currentSrc);
+        return best;
+    }
+    const highResolutionCover = best => {
+        if (!best) return '';
+        const url = best.url;
+        if (best.poster) url.pathname = url.pathname.replace(thumbnail, '');
+        if (url.hostname === 's.mfcdn.nl') url.hostname = 'mfcdn.nl';
+        // Retain the existing cache key and all unrelated query parameters.
+        url.searchParams.set('mf_cover', '1.6.13');
+        return url.href;
     };
     const pages = root => {
         const current = Number(txt('.pagination [aria-current="page"]', root)) || 1;
@@ -59,19 +69,29 @@ function makeMangaFireReader(options) {
         if (!root) return wait('catalog');
         const summary = txt('.results__count', root);
         if (/loading/i.test(summary) || attr(root, 'aria-busy') === 'true') return wait('catalog');
+        // A fresh WebView can display the first page before it reads the
+        // requested page number. Only consume cards from the requested page.
+        const nav = pages(root);
+        if (nav.current !== (options.page || 1) && !/^0\b/.test(summary))
+            return wait('catalog page ' + (options.page || 1));
         const results = new Map();
         for (const card of all('a[href^="/title/"]', root)) {
-            const url = card.pathname;
+            const url = card.pathname.replace(/\/$/, '');
             if (!/^\/title\/[^/]+\/?$/.test(url)) continue;
             const title = txt('.manga-row__title, .manga-card__title, .card__title, [class$="__title"]', card)
                 || attr(one('img', card), 'alt') || attr(card, 'title');
-            if (title) results.set(url, { url, title, cover: cover(card) });
+            if (title) {
+                const existing = results.get(url);
+                if (existing) existing.cover = cover(card, existing.cover);
+                else results.set(url, { url, title, cover: cover(card) });
+            }
         }
         if (!results.size && !/^0\b/.test(summary) &&
             !/no (matching )?(titles|results|manga)( found)?|nothing found/i.test(visibleText(root))) {
             return wait('catalog');
         }
-        return done({ items: Array.from(results.values()), next: !!pages(root).next });
+        for (const item of results.values()) item.cover = highResolutionCover(item.cover);
+        return done({ items: Array.from(results.values()), next: !!nav.next });
     }
 
     function details() {
@@ -86,13 +106,19 @@ function makeMangaFireReader(options) {
                 genres.push(...all('a.chip', group).map(label));
             }
         }
+        const description = [visibleText(one('.synopsis__text'))];
+        if (options.showAliases) {
+            const aliases = unique(txt('.hero__alt-text', hero).split(/\s+\/\s+/))
+                .filter(name => name !== title);
+            if (aliases.length) description.push('Alternative titles\n' + aliases.join('\n'));
+        }
         return {
             url: location.pathname, title,
-            cover: cover(hero),
+            cover: highResolutionCover(cover(hero)),
             author: credits('authors'), artist: credits('artists'),
             status: label(one('.badge__dot', hero)?.parentElement),
             badges: all('.hero__badges .badge', hero).map(label),
-            description: visibleText(one('.synopsis__text')),
+            description: description.filter(Boolean).join('\n\n'),
             genres: unique(genres).join(', ')
         };
     }
@@ -100,13 +126,15 @@ function makeMangaFireReader(options) {
     // Keep distinct releases of the same chapter, keyed by their actual links.
     const chapters = new Map();
     let info = null, expected = 1, previousFirst = '', stableSignature = '', stableSince = 0;
-    let changedAt = 0, originalLanguage = null, restoreStage = 0, pending = null;
+    let changedAt = 0, restoreStage = 0, pending = null, oldestFirst = null;
+    const original = {};
     let requestedAt = 0, sawBusy = false;
     const old = options.previous || [];
     // Apply display preferences across page boundaries. Keep unnumbered
     // specials, decimal chapters and chapter numbers reused in other volumes.
     function selectedReleases() {
         let releases = Array.from(chapters.values());
+        if (oldestFirst) releases.reverse();
         if (options.preferVolumes) {
             const collected = releases.filter(row => row.volume);
             if (collected.length) releases = collected;
@@ -141,10 +169,11 @@ function makeMangaFireReader(options) {
         return releases.filter(row => !hidden.has(row)).map(row => chosen.get(row) || row);
     }
 
-    function chooseLanguage(button, target, restoring) {
-        if (button.disabled) return false;
-        const current = txt('.dropdown__value', button);
-        if (current === target || (!restoring && flag(button) === options.flag)) return true;
+    function chooseFilter(button, key, target, restoring = false) {
+        const language = key === 'language';
+        const current = txt('.dropdown__value', button) || attr(button, 'aria-label').split(':').pop().trim();
+        if (current === target || (!restoring && language && flag(button) === options.flag)) return true;
+        if (button.disabled || !current) return false;
         if (attr(button, 'aria-expanded') !== 'true') {
             if (Date.now() - changedAt < 100) return false;
             button.click();
@@ -152,9 +181,9 @@ function makeMangaFireReader(options) {
         }
         const choices = all('[role="option"]', button.parentElement);
         if (!choices.length) return false;
-        const choice = choices.find(opt => label(opt) === target || (!restoring && flag(opt) === options.flag));
+        const choice = choices.find(opt => label(opt) === target || (!restoring && language && flag(opt) === options.flag));
         if (choice) {
-            if (!restoring && originalLanguage === null) originalLanguage = current;
+            if (!restoring && !original[key]) original[key] = current;
             // These listbox options commit on mouse down, before focus is lost.
             choice.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, view: window }));
             if (choice.isConnected) choice.click();
@@ -163,8 +192,9 @@ function makeMangaFireReader(options) {
             sawBusy = false;
         } else {
             button.click();
-            if (!restoring) pending = done({ info, chapters: [] });
-            else originalLanguage = null;
+            if (restoring) delete original[key];
+            else pending = language ? done({ info, chapters: [] }) :
+                error('Choose All types in MangaFire’s chapter filter and retry.');
         }
         return false;
     }
@@ -176,11 +206,16 @@ function makeMangaFireReader(options) {
         const section = one('.chapters');
         if (!section) return wait('chapters');
         const button = one('.chapters__toolbar button[aria-label^="Language:"]', section);
+        const type = one('.chapters__toolbar button[aria-label^="Chapter type:"]', section);
         function finish(value) {
             pending = value;
-            // Language is a site preference. Put it back when this list is complete.
-            if (originalLanguage && button && restoreStage++ < 20 &&
-                !chooseLanguage(button, originalLanguage, true)) return wait('restoring language', 55);
+            // Restore the site's preferences, even after an incomplete page.
+            if (restoreStage++ < 32) {
+                if (original.type && type && !chooseFilter(type, 'type', original.type, true))
+                    return wait('restoring chapter type', 55);
+                if (original.language && button && !chooseFilter(button, 'language', original.language, true))
+                    return wait('restoring language', 55);
+            }
             return pending;
         }
         if (pending) return finish(pending);
@@ -198,9 +233,16 @@ function makeMangaFireReader(options) {
         if (empty && !chapters.size && !button) {
             return done({ info, chapters: [] });
         }
-        if (!button || !chooseLanguage(button, options.language, false)) return wait('language', 55);
-        // Give the language change time to start even if WebKit missed its busy state.
-        if (!sawBusy && Date.now() - changedAt < 120) return wait('language', 60);
+        if (!button || !chooseFilter(button, 'language', options.language)) return wait('language', 55);
+        // Give each change time to start even if WebKit missed its busy state.
+        if (!sawBusy && Date.now() - changedAt < 120) return wait('chapter filters', 60);
+        if (type && !chooseFilter(type, 'type', 'All types')) return wait('chapter type', 55);
+        if (one('.chapters__toolbar input[aria-label="Find chapter by number"]', section)?.value?.trim())
+            return finish(error('Clear the chapter number search in MangaFire’s WebView and try again.'));
+        const ascending = attr(one('.chapters__sort', section), 'aria-label') === 'Oldest first';
+        if (oldestFirst !== null && oldestFirst !== ascending)
+            return finish(error('The chapter sort order changed. Refresh the list and try again.'));
+        oldestFirst = ascending;
         const rows = all('.chapter a.chapter__num[href*="/chapter/"]', section);
         if (!rows.length) {
             if (!chapters.size && empty) return finish(done({ info, chapters: [] }));
@@ -215,23 +257,35 @@ function makeMangaFireReader(options) {
         // MangaFire leaves the old rows in place while aria-busy is true. Once
         // false, a complete new page can be consumed on the very first poll.
         // Retain a stability check for older layouts without that signal.
-        if (busy !== 'false' || (nav.next && rows.length !== 20)) {
+        const shortHistory = !nav.next && chapters.size + rows.length < options.savedCount &&
+            (rows.length === 20 || options.savedCount > expected * 20);
+        const pendingPager = !nav.next && rows.length === 20;
+        if (busy !== 'false' || (nav.next && rows.length !== 20) || pendingPager || shortHistory) {
             const signature = [expected, !!nav.next, ...rows.map(row => row.pathname)].join('|');
             if (stableSignature !== signature) {
                 stableSignature = signature;
                 stableSince = Date.now();
                 return wait(progress, 85);
             }
-            if (Date.now() - stableSince < 80) return wait(progress, 85);
+            if (Date.now() - stableSince < (pendingPager ? 350 : 80)) return wait(progress, 85);
+            if (shortHistory) {
+                if (Date.now() - stableSince < 2500) return wait(progress, 200);
+                return finish(error('MangaFire did not return the full saved chapter list. Please retry.'));
+            }
         }
         // One in-flight page at a time, including on very fast cached responses.
         if (nav.next && Date.now() - requestedAt < 110) return wait(progress, 55);
         const before = chapters.size;
+        const thisPage = new Set();
         for (const link of rows) {
             const url = link.pathname;
-            if (!/^\/title\/[^/]+\/chapter\/[^/]+\/?$/.test(url)) {
+            if ((link.origin && link.origin !== location.origin) ||
+                !/^\/title\/[^/]+\/chapter\/[^/]+\/?$/.test(url)) {
                 return finish(error('Invalid chapter link on page ' + expected + '.'));
             }
+            if (thisPage.has(url)) continue;
+            if (chapters.has(url)) return finish(error('A release moved between pages. Refresh the chapter list.'));
+            thisPage.add(url);
             const row = link.closest('.chapter');
             const number = txt('.chapter__label', link);
             chapters.set(url, {
@@ -246,7 +300,7 @@ function makeMangaFireReader(options) {
         let resume = 0, selected = null;
         // Compare the same filtered order that the host saved. Bound the work
         // when a changed list forces a complete scan of a long series.
-        if (nav.next && old.length >= 20 && chapters.size <= 240) {
+        if (!oldestFirst && nav.next && old.length >= 20 && chapters.size <= 240) {
             selected = selectedReleases();
             const recent = selected.slice(-20).map(row => row.url);
             const start = old.indexOf(recent[0]);
@@ -264,54 +318,62 @@ function makeMangaFireReader(options) {
         return wait('chapters ' + expected, 110);
     }
 
-    const images = new Map();
-    let firstPage = 0, attempts = 0, nextMissing = 1, lastJump = 0;
-    let lastMissing = 0, lastTarget = 0, lookAhead = 3;
+    const readerPages = makePageWindow(wait, done);
+    let pageCount = 0, pendingCount = 0, countSince = 0;
+    const chapterId = path => {
+        const match = /^\/title\/([a-z0-9]+)(?:-[^/]+)?\/chapter\/([a-z0-9_-]+)\/?$/i.exec(path);
+        return match && match[1] + '/' + match[2];
+    };
     function reader() {
+        if (options.path && (!chapterId(options.path) || chapterId(location.pathname) !== chapterId(options.path)))
+            return error('MangaFire opened a different chapter. Please check the link in WebView.');
         const root = one('.reader');
-        if (!root) return wait('reader');
-        const controls = all('.reader-progress__segment', root);
-        const countMatch = attr(controls[0], 'aria-label').match(/of\s+(\d+)/i);
-        const holders = all('.reader-page', root);
-        const total = Number(countMatch && countMatch[1]) || controls.length ||
+        if (!root || attr(root, 'aria-busy') === 'true') return wait('reader');
+        const firstControl = one('.reader-progress__segment', root);
+        const countMatch = attr(firstControl, 'aria-label').match(/of\s+([\d,]+)/i);
+        // Most readers advertise the total on each button. Avoid collecting
+        // thousands of controls and strip holders on every progress tick.
+        const controls = () => all('.reader-progress__segment', root);
+        const holders = () => all('.reader-page', root);
+        const total = Number(countMatch?.[1].replace(/,/g, '')) || (firstControl && controls().length) ||
             all('.swiper-slide:not(.reader-swiper__end)', root).length ||
-            (one('.reader-ending', root) && holders.length);
-        if (!total || total > 5000) return wait('reader');
-        if (!firstPage) firstPage = Number(attr(one('.reader-progress__segment--active', root), 'data-label')) || 1;
-        for (const image of all('img.reader-page__image', root)) {
+            (one('.reader-ending', root) && holders().length);
+        if (!total) return wait('reader');
+        if (total > 5000) return error('MangaFire returned an invalid page count.');
+        if (pageCount && total !== pageCount) return error('The page count changed. Please reopen this chapter.');
+        // A strip can exist before its progress controls or remaining images.
+        if (!countMatch) {
+            if (pendingCount !== total) {
+                pendingCount = total;
+                countSince = Date.now();
+            }
+            if (Date.now() - countSince < 350) return wait('page count', 125);
+        }
+        pageCount = total;
+        const control = n => {
+            if (!firstControl) return null;
+            const labeled = one('.reader-progress__segment[data-label="' + n + '"]', root);
+            if (labeled || attr(firstControl, 'data-label')) return labeled;
+            // Some readers expose only aria-label, including reversed controls.
+            const buttons = controls();
+            const match = buttons.find(el => Number(attr(el, 'aria-label').match(/^Page\s+(\d+)/i)?.[1]) === n);
+            return match || buttons[n - 1];
+        };
+        for (const image of root.querySelectorAll('img.reader-page__image')) {
             const index = Number((attr(image, 'alt').match(/Page\s+(\d+)/i) || [])[1]);
-            const url = image.currentSrc || image.src;
-            if (index >= 1 && index <= total && /^https:\/\//.test(url)) images.set(index, url);
+            if (!(index >= 1 && index <= total) || readerPages.images.has(index)) continue;
+            const url = asset(image.currentSrc) || asset(attr(image, 'src')) || asset(attr(image, 'data-src')) ||
+                asset(attr(image, 'data-original')) || asset(attr(image, 'data-lazy-src'));
+            if (url) readerPages.images.set(index, url.href);
         }
-        while (nextMissing <= total && images.has(nextMissing)) nextMissing++;
-        if (nextMissing > total) {
-            if (attempts && controls[firstPage - 1]) controls[firstPage - 1].click();
-            return done({ pages: Array.from({ length: total }, (_, i) => images.get(i + 1)) });
-        }
-        const missing = nextMissing;
-        if (missing !== lastMissing) {
-            attempts = 0;
-            lastMissing = missing;
-            // Some readers mount just one page at a time. Never jump past a
-            // gap unless the rendered window shows there are neighbors.
-            lookAhead = Math.min(lookAhead, Math.max(0, missing - (lastTarget || firstPage) - 1));
-        } else if (lastTarget > missing && images.has(lastTarget)) {
-            // The window only rendered ahead of the target. Go straight back
-            // to the missing image and keep smaller jumps for this chapter.
-            lookAhead = 0;
-            attempts = 0;
-        }
-        // A paged reader keeps a small window of neighboring images mounted.
-        // A long-strip reader can lazy-load them as they enter the viewport.
-        if (!attempts || Date.now() - lastJump >= 220) {
-            const target = attempts++ === 0 ? Math.min(missing + lookAhead, total) : missing;
-            lastTarget = target;
-            lastJump = Date.now();
-            const button = controls.find(el => Number(attr(el, 'data-label')) === target) || controls[target - 1];
+        return readerPages.advance(total, () => {
+            const active = one('.reader-progress__segment--active', root);
+            return Number(attr(active, 'data-label') || attr(active, 'aria-label').match(/^Page\s+(\d+)/i)?.[1]);
+        }, n => {
+            const button = control(n);
             if (button) button.click();
-            else if (holders[missing - 1]) holders[missing - 1].scrollIntoView({ block: 'center' });
-        }
-        return wait('page ' + missing + ' of ' + total, 45);
+            else holders()[n - 1]?.scrollIntoView?.({block: 'center'});
+        });
     }
 
     return function read() {

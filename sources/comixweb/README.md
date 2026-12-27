@@ -1,6 +1,6 @@
 # Comix Web
 
-This release keeps the targeted mature-title search retry, avoids metadata thumbnail downloads and prefers a full-size cover when duplicate catalog cards disagree.
+Search all three supported domains from one source. Each release keeps its group and its own link by default.
 
 [Official Comix domain list](https://comix.name/) · [Tachimanga repository](https://github.com/sireghost/mangafire-tachimanga/raw/master/index.pb)
 
@@ -17,7 +17,7 @@ The [Comix hub](https://comix.name/) lists [comix.li](https://comix.li/), [comix
 * **Filters** includes content rating, sort order, type, genre, format, tags, demographic, status, chapter count and release year. Tap a genre, format or tag to include or exclude it. Choose **All selected** or **Any selected** for the included options. Exclusions apply in either mode.
 * To search by creator or a tag missing from the list, open the credit or tag on Comix and copy the filtered **Browse** URL. Paste it into the extension’s search box. The link supplies the filters. If it has no content rating, the source default applies. Results start on the first page.
 
-For example, to find manhwa about second chances, select **Manhwa** in Types, include **Regression** and **Time Rewind** under Tags, then choose **Any selected**. You can also exclude a tag such as **Tragic Past**. The extension includes 31 genres, 9 formats and 26 tags. Comix lists **Full Color** separately as both a format and a tag.
+For example, to find manhwa about second chances, select **Manhwa** in Types, include **Regression** and **Time Rewind** under Tags, then choose **Any selected**. You can also exclude a tag such as **Tragic Past**. The extension includes 31 genres, 9 formats and 31 tags. Comix lists **Full Color** separately as both a format and a tag.
 
 ## Source settings
 
@@ -28,17 +28,22 @@ For example, to find manhwa about second chances, select **Manhwa** in Types, in
 | Exact matches first | On | Ignores common edition tags and puts matching titles first on the first page. Explicit sorting preserves the site order. |
 | Full-size covers | On | Prefers the 600-pixel cover when the site supplies one. Turn off to use smaller previews. |
 | Include alternative titles | Off | Shows other names below the synopsis after a refresh. |
+| Label uncredited releases | Off | Adds **Unknown Group** in Scanlators for chapters with no group credit. Refresh the chapter list after changing this. |
 | Merge duplicate chapters | Off | Keeps every distinct release by default. When on, combines releases of the same numbered chapter. Separate volumes with conflicting numbering, prologues and specials remain separate. |
 | Prefer official releases | Off | When merging, chooses a release marked official by Comix if available. Otherwise the first release in site order wins. |
 | Fast chapter refresh | On | Reuses saved history for up to 24 hours after a full scan if chapter links, order and count match. Merging always requests a full list. |
 
-**Before enabling merging**, check any downloads or reading progress tied to a particular translation. Tachimanga can remove hidden releases from the active chapter list when it refreshes. Switching merging off and refreshing restores available releases, but progress or downloaded files for a hidden release might not be restored. An official label requires the site’s official marker. Uploaders are not used as translation groups.
+**Before enabling merging**, check any downloads or reading progress tied to a particular translation. Tachimanga can remove hidden releases from the active chapter list when it refreshes. Switching merging off and refreshing restores available releases, but progress or downloaded files for a hidden release might not be restored. The extension uses the site’s official marker and credited translation groups. A missing credit never implies an official release.
 
 ## Reading and updates
 
-A library refresh checks for new chapters. Extension updates are separate. A long series can take longer on first open because Comix shows 20 releases at a time. If a release moves into the newest pages from the saved list, the source can request a full list to avoid duplicates.
+A library refresh checks for new chapters. Extension updates are separate. A publication can be finished while some chapters are still missing on Comix. If the site shows an incomplete badge, the synopsis includes the available chapter count and the extension reports **Publishing finished**. Different translations can bring the number of releases above that count. A long series can take longer on first open because Comix shows 20 releases at a time. If a release moves into the newest pages from the saved list, the source can request a full list to avoid duplicates.
+
+The source tries to select **All groups** while collecting releases and restore the previous group afterwards. If a group menu cannot be read or a chapter search is active, clear that search and select **All groups** in WebView. A changed sort order or a missing range stops a partial list from overwriting saved progress.
 
 Fast refresh may miss a change confined to older pages until the next full scan. To check for such changes immediately, switch off **Fast chapter refresh**, refresh the series once, then switch it back on.
+
+When a title or release address changes, matching site IDs let the extension open the new link while keeping the saved address for reading progress.
 
 The source uses Tachimanga’s WebView for the catalog and reader. It follows the numbered controls to collect pages, including in single-page mode. Tachimanga receives the image links supplied by Comix. If a reader fails, reopen the chapter to request fresh links. If the site shows verification, open it in WebView and complete any required check. If a specific domain is unavailable, choose another in source settings.
 

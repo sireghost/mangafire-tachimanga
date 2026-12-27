@@ -37,6 +37,7 @@ internal suspend fun toonGod(source: HttpSource, prefs: Map<String, Preference>,
         check(browser.current.toString() == "$home/webtoons/page/2/?m_orderby=modified")
 
         browser.html = fixture("toongod", "search")
+        checkMadaraLinks(source, prefs, home, "webtoons", { WebView.visited.size }, { browser.current })
         val visits = WebView.visited.size
         for (term in listOf("Winter Traveler", "[18+]The Winter Wanderer (Official)", "겨울 나그네")) {
             val result = source.getSearchManga(1, term, source.getFilterList())
@@ -100,6 +101,15 @@ internal suspend fun toonGod(source: HttpSource, prefs: Map<String, Preference>,
         val adultFallback = source.getSearchManga(1, "Missing", FilterList())
         check(adultFallback.mangas.isNotEmpty() && browser.current.queryParameter("adult") == "1")
         check(WebView.visited.size == beforeFallback + 2)
+        val populated = source.getFilterList()
+        populated.choose("Genres", "Fantasy")
+        val retry = source.getSearchManga(1, "Missing", populated)
+        check(retry.mangas.isNotEmpty() && browser.current.queryParameter("adult") == "1" &&
+            browser.current.queryParameter("genre[]") == "fantasy")
+        check(WebView.visited.size == beforeFallback + 4)
+        populated.select("Content rating", "Exclude 18+")
+        check(source.getSearchManga(1, "Missing", populated).mangas.isEmpty())
+        check(browser.current.queryParameter("adult") == "0" && WebView.visited.size == beforeFallback + 5)
         browser.route = originalRoute
         println("Passed ToonGod navigation, multi-genre filters, alias search, persistent ratings and cover sizes.")
 

@@ -16,6 +16,7 @@ private const val MERGE_TITLES = "merge_title_variants"
 private const val OFFICIAL = "prefer_official"
 private const val FAST = "fast_refresh"
 private const val RETRY = "targeted_search"
+private const val ALIASES = "show_aliases"
 
 internal data class ChapterOptions(
     val volumes: Boolean = false,
@@ -48,6 +49,7 @@ internal class SourceSettings(sourceId: Long) {
         get() = saved.getString(RATING, ALL_RATINGS)?.takeIf { it in contentRatings.values } ?: ALL_RATINGS
     val targetedSearch: Boolean get() = saved.getBoolean(RETRY, true)
     val mergeTitles: Boolean get() = saved.getBoolean(MERGE_TITLES, false)
+    val showAliases: Boolean get() = saved.getBoolean(ALIASES, false)
 
     fun chapters() = ChapterOptions(
         volumes = saved.getBoolean(VOLUMES, false),
@@ -87,5 +89,7 @@ internal class SourceSettings(sourceId: Long) {
             "Check new releases and reuse matching history for up to 24 hours. Turn off to reload every page.", true)
         toggle(RETRY, "Retry missing titles",
             "With All ratings, also check 18+ results when a title is missing from the first search page.", true)
+        toggle(ALIASES, "Include alternative titles",
+            "Show MangaFire's other names below the synopsis after refreshing a title.")
     }
 }

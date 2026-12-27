@@ -3,9 +3,6 @@ package eu.kanade.tachiyomi.extension.en.websource
 import eu.kanade.tachiyomi.network.await
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -18,7 +15,6 @@ import org.jsoup.nodes.Element
 import org.jsoup.select.Evaluator
 import org.jsoup.select.QueryParser
 import java.io.IOException
-import java.net.URI
 import java.util.concurrent.atomic.AtomicLong
 
 internal fun transport(source: WebSource, options: Options): Browser =
@@ -98,49 +94,71 @@ private fun Element.links(selector: String): String =
 private fun Element.links(selector: Evaluator): String =
     select(selector).map { it.text().trim() }.filter { it.isNotBlank() }.distinct().joinToString(", ")
 
-private val srcsetWidth = Regex("""^(\d+)w$""")
+private const val DISTRICT_HOME = "https://mangadistrict.com"
 
-private fun Element.absolute(value: String): String {
-    value.toHttpUrlOrNull()?.let { return it.toString() }
-    val base = baseUri().takeIf { it.isNotBlank() } ?: return ""
-    return runCatching { URI(base).resolve(value).toString() }.getOrDefault("")
-}
-
-private fun Element?.picture(preferFull: Boolean = true): String {
-    val img = this ?: return ""
-    val fields = if (preferFull) FULL_COVER_FIELDS else SMALL_COVER_FIELDS
-    val direct = fields.mapNotNull { field ->
-        val value = img.attr(field).trim()
-        if (value.isBlank() || value.startsWith("data:", true)) return@mapNotNull null
-        img.absUrl(field).takeIf { !placeholder.containsMatchIn(it) && imageUrl(it, true) != null }
+// Hundreds of chapter links on a single page already have the exact HTTPS
+// origin and plain ASCII slugs. Keep their path, then validate the series
+// and every segment as usual. Resolve all other links against the document.
+private fun Element.seriesLink(): String {
+    val href = attr("href")
+    val start = when {
+        href.startsWith("$DISTRICT_HOME/series/") -> DISTRICT_HOME.length
+        href.startsWith("/series/") -> 0
+        else -> -1
     }
-    val srcset = listOf("data-srcset", "srcset").flatMap { field ->
-        img.attr(field).split(',').mapNotNull { candidate ->
-            val parts = candidate.trim().split(Regex("\\s+"))
-            val raw = parts.firstOrNull().orEmpty()
-            val width = parts.drop(1).firstNotNullOfOrNull { srcsetWidth.matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }
-                ?: 0
-            if (raw.isBlank()) return@mapNotNull null
-            val link = img.absolute(raw)
-            link.takeIf { !placeholder.containsMatchIn(it) && imageUrl(it, true) != null }?.let { width to it }
+    if (start >= 0 && href.plainSlug(start + "/series/".length)) return href.substring(start)
+    if (unsafePath(href.substringBefore('?').substringBefore('#'))) return ""
+    return absUrl("href")
+}
+
+private fun String.plainSlug(start: Int): Boolean {
+    for (i in start until length) when (this[i]) {
+        in 'a'..'z', in 'A'..'Z', in '0'..'9', '_', '.', '/', '~', '-' -> continue
+        else -> return false
+    }
+    return true
+}
+
+private val srcsetEntry = Regex("""(?:^|,\s*)(\S+)\s+(\d+(?:\.\d+)?)[wx]\s*(?=,|$)""")
+private val SRCSETS = arrayOf("data-srcset", "srcset")
+private val ORIGINALS = arrayOf("data-mature-static", "data-original", "data-original-src")
+private val DIRECT = arrayOf("data-src", "data-lazy-src", "data-original", "data-original-src", "data-mature-static", "data-default-src", "src")
+private val SMALL = arrayOf("data-default-src", "data-src", "data-lazy-src", "src", "data-original", "data-original-src", "data-mature-static")
+
+private fun Element.asset(value: String): String? {
+    val raw = value.trim()
+    if (raw.isEmpty() || raw.startsWith("data:", true) || placeholder.containsMatchIn(raw)) return null
+    val link = if (raw.startsWith("https://", true)) raw else baseUri().toHttpUrlOrNull()?.resolve(raw)?.toString()
+    return imageUrl(link, true)
+}
+
+private fun Element.sizedImage(largest: Boolean): String? {
+    var best: String? = null
+    var size = 0.0
+    for (field in SRCSETS) {
+        val entries = attr(field).trim()
+        if (entries.isEmpty()) continue
+        for (match in srcsetEntry.findAll(entries)) {
+            val width = match.groupValues[2].toDoubleOrNull() ?: continue
+            if (width <= 0 || best != null && (if (largest) width <= size else width >= size)) continue
+            best = asset(match.groupValues[1]) ?: continue
+            size = width
         }
-    }.sortedWith(if (preferFull) compareByDescending<Pair<Int, String>> { it.first } else compareBy { it.first })
-        .map { it.second }
-    return (if (preferFull) srcset + direct else direct + srcset).firstOrNull().orEmpty()
+    }
+    return best
 }
 
-private fun coverQuality(url: String): Int = when {
-    url.isBlank() -> 0
-    url.contains("-full.", true) || url.contains("/full/", true) -> 3
-    url.contains("thumbnail", true) -> 1
-    else -> 2
+// Use the original when explicitly supplied. Resolve srcset only when it
+// could improve a cover or when a reader page has no direct image URL.
+private fun Element.picture(fullCover: Boolean? = null): String? {
+    if (fullCover == true) {
+        for (field in ORIGINALS) asset(attr(field))?.let { return it }
+        sizedImage(true)?.let { return it }
+    }
+    for (field in if (fullCover == false) SMALL else DIRECT) asset(attr(field))?.let { return it }
+    return if (fullCover == true) null else sizedImage(fullCover != false)
 }
 
-// MangaDistrict exposes a complete cover in data-mature-static and a smaller
-// catalog thumbnail in data-default-src. Prefer the complete image whenever
-// both are present, including on title pages where og:image is thumbnail-only.
-private val FULL_COVER_FIELDS = arrayOf("data-mature-static", "data-original", "data-original-src", "data-src", "data-lazy-src", "data-default-src", "src")
-private val SMALL_COVER_FIELDS = arrayOf("data-default-src", "data-src", "data-lazy-src", "data-original", "data-original-src", "src", "data-mature-static")
 private val NON_LETTER = Regex("[^a-z]")
 private val TITLE_LINK = QueryParser.parse(".post-title a[href]")
 private val PHOTO = QueryParser.parse(".item-thumb img, .tab-thumb img")
@@ -148,6 +166,10 @@ private val CARD_ROWS = QueryParser.parse(".page-item-detail, .c-tabs-item__cont
 private val PAGINATION = QueryParser.parse(".wp-pagenavi a[href], .pagination a[href], .nav-links a[href]")
 private val MAIN_CONTENT = QueryParser.parse(".c-page-content, .c-tabs, .site-content, main")
 private val NO_RESULTS = QueryParser.parse(".no-results, .no-result, .no-posts, .not-found")
+private val ACCESS_NOTICE = QueryParser.parse("#challenge-running, #challenge-stage, form.post-password-form, .chapter-protected, .chapter-login-required")
+private val SERIES_TITLE = QueryParser.parse("h1")
+private val SERIES_HEADER = QueryParser.parse(".mtp-hero-grid")
+private val ALTERNATE_NAMES = QueryParser.parse(".mtp-alt .mtp-clamp-body")
 private val CREDIT_ROWS = QueryParser.parse(".mtp-credit, .post-content_item")
 private val CREDIT_LABEL = QueryParser.parse("dt, .summary-heading")
 private val CREDIT_VALUE = QueryParser.parse("dd, .summary-content")
@@ -166,24 +188,28 @@ private val CHAPTER_GROUP = QueryParser.parse(".chapter-scanlator, .mtp-ch-group
 private val VOLUME_LIST = QueryParser.parse(".mtp-ch-list[data-count]")
 private val READER_ROOT = QueryParser.parse(".reading-content")
 private val OMIT_READER = QueryParser.parse("noscript, .ads, .ad, [hidden]")
-private val READER_IMAGES = QueryParser.parse(".page-break img, img.wp-manga-chapter-img")
+private val READER_IMAGES = QueryParser.parse(".page-break, .page-break img, img.wp-manga-chapter-img")
+private val READER_CONTENT = QueryParser.parse("img, .ads, .ad, [hidden], noscript")
 private val SINGLE_PAGER = QueryParser.parse("#single-pager")
 private val PAGER_OPTIONS = QueryParser.parse("option")
 private data class ChapterData(val url: String, val name: String, val date: String, val scanlator: String)
 
-private val placeholder = Regex("""(?i)/(?:blank|loading|transparent|placeholder)\.(?:png|gif|webp|svg)(?:[?#]|$)""")
+private val placeholder = Regex("""(?i)(?:^|/)(?:blank|loading|transparent|placeholder)\.(?:png|gif|webp|svg|jpe?g)(?:[?#]|$)""")
 private val verification = Regex("""(?i)just a moment|security verification|attention required|checking your browser""")
 private val blocked = Regex("""(?i)^(?:403|404|429|5\d\d)\b|access denied|too many requests|page not found""")
 
 internal fun parseDistrict(document: Document, requestPath: String, options: JSONObject): JSONObject {
-    if (verification.containsMatchIn(document.title()) || document.selectFirst("#challenge-running, #challenge-stage") != null)
+    val title = document.title()
+    val notice = document.selectFirst(ACCESS_NOTICE)
+    if (verification.containsMatchIn(title) || notice?.id() == "challenge-running" || notice?.id() == "challenge-stage")
         throw IOException("Open MangaDistrict in WebView and complete website verification before retrying.")
-    if (blocked.containsMatchIn(document.title())) throw IOException("MangaDistrict could not serve this page. Please check the site in WebView.")
-    if (document.selectFirst("form.post-password-form, .chapter-protected, .chapter-login-required") != null)
+    if (blocked.containsMatchIn(title)) throw IOException("MangaDistrict could not serve this page. Please check the site in WebView.")
+    if (notice != null)
         throw IOException("This chapter requires access on the website.")
     return when (options.getString("action")) {
         "catalog" -> catalog(document, options.optInt("page", 1), options.optBoolean("fullCovers", true))
-        "series" -> series(document, requestPath, options.optBoolean("chapters"), options.optBoolean("fullCovers", true))
+        "series" -> series(document, requestPath, options.optBoolean("chapters"),
+            options.optBoolean("fullCovers", true), options.optInt("savedCount"))
         "reader" -> reader(document)
         else -> throw IOException("Unsupported MangaDistrict operation.")
     }
@@ -194,16 +220,16 @@ private fun catalog(doc: Document, page: Int, fullCovers: Boolean): JSONObject {
     val items = linkedMapOf<String, JSONObject>()
     for (row in doc.select(CARD_ROWS)) {
         val link = row.selectFirst(TITLE_LINK) ?: row.selectFirst(".item-thumb a[href], .tab-thumb a[href]") ?: continue
-        val url = link.absUrl("href")
+        val url = link.seriesLink()
         val path = titlePath(url) ?: continue
         if (chapterPath(url) != null) continue
         val img = row.select(PHOTO).firstOrNull { it.parent()?.normalName() != "noscript" }
             ?: row.selectFirst("img")
         val title = link.text().trim().ifBlank { link.attr("title").trim() }.ifBlank { img?.attr("alt").orEmpty().trim() }
         if (title.isNotBlank()) {
-            val cover = img.picture(fullCovers)
+            val cover = img?.picture(fullCovers).orEmpty()
             val current = items[path]
-            if (current == null || coverQuality(cover) > coverQuality(current.optString("cover"))) {
+            if (current == null || preferCover(current.optString("cover"), cover, fullCovers) != current.optString("cover")) {
                 items[path] = JSONObject().put("url", path)
                     .put("title", current?.optString("title").orEmpty().ifBlank { title })
                     .put("cover", cover)
@@ -221,50 +247,60 @@ private fun catalog(doc: Document, page: Int, fullCovers: Boolean): JSONObject {
     return JSONObject().put("items", JSONArray(items.values.toList())).put("next", next && items.isNotEmpty())
 }
 
-private fun series(doc: Document, requestPath: String, fetchChapters: Boolean, fullCovers: Boolean): JSONObject {
+private fun series(doc: Document, requestPath: String, fetchChapters: Boolean, fullCovers: Boolean, savedCount: Int): JSONObject {
     val path = titlePath(requestPath) ?: throw IOException("Invalid series address.")
-    val title = doc.value("h1.mtp-title, .post-title h1, h1")
-    if (title.isBlank()) throw IOException("This title could not be loaded.")
+    val heading = doc.selectFirst(SERIES_TITLE)
+    if (heading == null || !heading.hasText()) throw IOException("This title could not be loaded.")
+    val title = heading.text().trim()
+    // The title header contains the credits, poster and description on the
+    // current site. Avoid traversing hundreds of chapter rows for each one.
+    // Older layouts have no header container and use the whole document.
+    val headerScope = heading.closest(SERIES_HEADER)
+    val details = if (headerScope?.selectFirst(CREDIT_ROWS) != null) headerScope else doc
     val credits = mutableMapOf<String, String>()
-    for (row in doc.select(CREDIT_ROWS)) {
+    for (row in details.select(CREDIT_ROWS)) {
         val label = row.value(CREDIT_LABEL).lowercase().replace(NON_LETTER, "")
         val name = if (label in listOf("authors", "artists", "genres")) label.dropLast(1) else label
         val field = row.selectFirst(CREDIT_VALUE) ?: continue
         credits[name] = field.links("a").ifBlank { field.text() }
     }
-    val summary = doc.selectFirst(SUMMARY)
+    val summary = details.selectFirst(SUMMARY)
     val description = summary?.select("p")?.map { it.text().trim() }?.filter { it.isNotBlank() }
         ?.joinToString("\n\n").orEmpty().ifBlank { summary?.text().orEmpty() }
-    val cover = doc.selectFirst(DETAIL_COVER).picture(fullCovers).ifBlank {
-        doc.selectFirst(META_COVER)?.absUrl("content")?.takeIf { imageUrl(it, false) != null }.orEmpty()
-    }
+    val cover = details.select(DETAIL_COVER).firstOrNull { it.parent()?.normalName() != "noscript" }?.picture(fullCovers)
+        ?: imageUrl(doc.selectFirst(META_COVER)?.absUrl("content"), false).orEmpty()
     val info = JSONObject().put("url", path).put("title", title).put("cover", cover).put("description", description)
         .put("author", credits["author"].orEmpty()).put("artist", credits["artist"].orEmpty())
-        .put("status", doc.value(".mtp-status").ifBlank { credits["status"].orEmpty() })
-        .put("genres", doc.links(GENRES).ifBlank { credits["genre"].orEmpty() })
+        .put("status", details.value(".mtp-status").ifBlank { credits["status"].orEmpty() })
+        .put("genres", details.links(GENRES).ifBlank { credits["genre"].orEmpty() })
+    val alternate = details.value(ALTERNATE_NAMES).ifBlank { credits["alternative"] ?: credits["alternativetitles"].orEmpty() }
+    if (alternate.isNotBlank()) info.put("alternate", alternate)
     val result = JSONObject().put("info", info)
     if (!fetchChapters) return result
     val list = doc.selectFirst(CHAPTER_LIST)
         ?: throw IOException("No chapter section was found for this series.")
+    fun incomplete(): Nothing = throw IOException("MangaDistrict returned an incomplete chapter list. Please retry.")
+    if (list.attr("aria-busy") == "true") incomplete()
     val releases = linkedMapOf<String, ChapterData>()
     // Compile the recurring selectors once per document. Some series have
     // hundreds of releases and several library refreshes may run together.
     for (row in list.select(CHAPTER_ROWS)) {
-        val link = row.selectFirst(CHAPTER_LINK) ?: continue
-        val chapter = chapterPath(link.absUrl("href"), path) ?: continue
+        val link = row.selectFirst(CHAPTER_LINK) ?: incomplete()
+        val chapter = chapterPath(link.seriesLink(), path) ?: incomplete()
         val name = link.selectFirst(CHAPTER_TITLE)?.text().orEmpty().ifBlank { link.text() }
-        if (name.isBlank()) continue
+        if (name.isBlank()) incomplete()
         val date = row.selectFirst(CHAPTER_TIME)?.attr("datetime").orEmpty()
             .ifBlank { row.selectFirst(CHAPTER_DATE_LINK)?.attr("title").orEmpty() }
             .ifBlank { row.value(CHAPTER_DATE_TEXT) }
         val scanlator = row.selectFirst(CHAPTER_GROUP)?.text().orEmpty()
         releases[chapter] = ChapterData(chapter, name, date, scanlator)
     }
-    val header = list.value(".mtp-count").replace(",", "").toIntOrNull()
+    val header = list.value(".mtp-count").ifBlank { credits["chapters"].orEmpty() }
+        .replace(",", "").substringBefore(' ').toIntOrNull()
     val volumes = list.select(VOLUME_LIST).mapNotNull { it.attr("data-count").toIntOrNull() }
     val total = if (volumes.isEmpty()) header else maxOf(header ?: 0, volumes.sum())
-    if (total != null && total > releases.size || releases.isEmpty() && total != 0 && !list.text().contains("no chapters", true))
-        throw IOException("MangaDistrict returned an incomplete chapter list. Please retry.")
+    if (total != null && total > releases.size || (total == null || total == 0) && releases.size in 1 until savedCount ||
+        releases.isEmpty() && total != 0 && !list.text().contains("no chapters", true)) incomplete()
     val rows = if (list.attr("data-cur") == "asc") releases.values.toList().asReversed() else releases.values.toList()
     val urls = JSONArray()
     val names = JSONArray()
@@ -281,17 +317,21 @@ private fun series(doc: Document, requestPath: String, fetchChapters: Boolean, f
 
 private fun reader(doc: Document): JSONObject {
     val root = doc.selectFirst(READER_ROOT) ?: throw IOException("No reader found. Try opening the chapter in WebView.")
+    if (root.attr("aria-busy") == "true") throw IOException("MangaDistrict is still loading this chapter. Please retry.")
     val pages = JSONArray()
-    var previous: Int? = null
     for (img in root.select(READER_IMAGES)) {
         if (img.closest(OMIT_READER) != null || img.id() == "image-99999") continue
-        val url = img.picture()
+        if (img.normalName() != "img") {
+            if (img.firstElementChild()?.normalName() != "img" && img.selectFirst(READER_CONTENT) == null)
+                throw IOException("Missing image on page ${pages.length() + 1}. Please retry.")
+            continue
+        }
+        val url = img.picture().orEmpty()
         if (url.contains("/assets/publication/media/image/")) continue
         if (url.isBlank()) throw IOException("Missing image on page ${pages.length() + 1}. Please retry.")
         val number = img.id().takeIf { it.startsWith("image-") }?.removePrefix("image-")?.toIntOrNull()
-        if (number != null && previous != null && number != previous + 1)
+        if (number != null && number != pages.length())
             throw IOException("MangaDistrict returned an incomplete sequence of pages. Please retry.")
-        previous = number
         pages.put(url)
     }
     if ((doc.selectFirst(SINGLE_PAGER)?.select(PAGER_OPTIONS)?.size ?: 0) > pages.length())

@@ -1,25 +1,15 @@
 // MangaDistrict uses its own title page. ToonGod uses Madara's detail and search layouts.
 function makeSiteReader(options, dom) {
     'use strict';
-    const {one, all, text, txt, attr, unique, wait, done, error, absolute, path, image} = dom;
+    const {one, all, text, txt, attr, unique, wait, done, error, path, image, poster, betterCover} = dom;
     const toon = options.series === 'webtoon';
     const prefix = '/' + options.series + '/';
     const clean = s => s.replace(/\/+$/, '') + '/';
     const series = value => value.startsWith(prefix) && /^[^/?#]+\/?$/.test(value.slice(prefix.length));
-    let cachedInfo = null;
-    let cachedInfoPath = '';
+    let chapterCounter = null;
+    let pendingRows = -1, pendingSince = 0;
     const fullCover = url => options.fullCovers !== false && toon
         ? url.replace(/-\d+x\d+(?=\.(?:jpe?g|png|webp)(?:[?#]|$))/i, '') : url;
-    // Search pages can render the same title more than once. Keep a later
-    // full-size candidate when the first card only supplied a WordPress
-    // thumbnail, while preserving the first non-empty URL for equal-sized
-    // variants.
-    const betterCover = (current, candidate) => {
-        if (!candidate) return current || '';
-        if (!current) return candidate;
-        const small = /-\d+x\d+(?=\.(?:jpe?g|png|webp)(?:[?#]|$))/i;
-        return small.test(current) && !small.test(candidate) ? candidate : current;
-    };
 
     function aliases(value) {
         // Some ToonGod cards pair a romanization with Hangul using a comma.
@@ -35,6 +25,7 @@ function makeSiteReader(options, dom) {
         for (const row of all('.mtp-credit, .post-content_item', root)) {
             const key = txt('dt, .summary-heading', row).toLowerCase().replace(/[^a-z]/g, '');
             const value = one('dd, .summary-content', row);
+            if (root === document && key === 'chapters') chapterCounter = value;
             if (key && value) fields[key] = unique(all('a', value).map(text)).join(', ') || text(value);
         }
         return fields;
@@ -77,13 +68,13 @@ function makeSiteReader(options, dom) {
             const title = text(link) || attr(link, 'title') || attr(pic, 'alt');
             if (title) {
                 const key = clean(url);
-                const candidate = fullCover(image(pic, options.fullCovers !== false));
+                const candidate = image(pic, options.fullCovers !== false);
                 const existing = rows.get(key);
                 if (existing) {
                     existing.cover = betterCover(existing.cover, candidate);
                     if (toon && options.matchAliases) {
                         const other = credits(card).alternative;
-                        if (other) existing.aliases = aliases([...(existing.aliases || []), ...aliases(other)].join(' / '));
+                        if (other) existing.aliases = unique([...(existing.aliases || []), ...aliases(other)]);
                     }
                     continue;
                 }
@@ -109,65 +100,90 @@ function makeSiteReader(options, dom) {
                 return done({items: [], next: false});
             return wait('catalog');
         }
+        for (const item of rows.values()) item.cover = fullCover(item.cover);
         return done({items: [...rows.values()], next});
     }
 
-    function info() {
+    function info(fields) {
         const currentPath = clean(location.pathname);
-        if (!options.chapters && cachedInfo && cachedInfoPath === currentPath) return cachedInfo;
         const title = txt('h1.mtp-title, .post-title h1, h1');
         if (!title || !series(location.pathname)) return null;
-        const fields = credits(document);
+        fields = fields || credits(document);
         const description = synopsis(fields, title);
         const genres = unique(all('.mtp-genres .mtp-chip, .genres-content a').map(text)).join(', ');
-        const poster = options.fullCovers !== false && absolute(attr(one('meta[property="og:image"]'), 'content'));
-        const cover = poster || fullCover(image(one('.mtp-cover img, .summary_image img'), options.fullCovers !== false));
-        const result = {count: fields.chapters || '', info: {
+        const primary = image(one('.mtp-cover img, .summary_image img'), options.fullCovers !== false);
+        const meta = poster(attr(one('meta[property="og:image"]'), 'content'));
+        const cover = fullCover(toon ? betterCover(primary, meta) : primary || meta);
+        const details = {
             url: currentPath, title, cover, description,
             author: fields.author || fields.authors || '',
             artist: fields.artist || fields.artists || '',
             status: txt('.mtp-status') || fields.status || '',
             genres: genres || fields.genres || fields.genre || ''
-        }};
-        if (!options.chapters) {
-            cachedInfo = result;
-            cachedInfoPath = currentPath;
+        };
+        if (!toon) {
+            const alternate = txt('.mtp-alt .mtp-clamp-body') || fields.alternative || fields.alternativetitles;
+            if (alternate) details.alternate = alternate;
         }
-        return result;
+        return details;
     }
 
     function chapters() {
-        const data = info();
-        if (!data) return wait('details');
-        if (!options.chapters) return done({info: data.info});
+        if (!options.chapters) {
+            const details = info();
+            return details ? done({info: details}) : wait('details');
+        }
         const list = one('#mtp-chapters, .listing-chapters_wrap') || one('.page-content-listing');
-        if (!list) return wait('chapter list');
-        const count = (txt('.mtp-count', list) || data.count).replace(/,/g, '');
-        const byVolume = all('.mtp-ch-list[data-count]', list)
-            .reduce((n, node) => n + (Number(attr(node, 'data-count')) || 0), 0);
-        const expected = Math.max(byVolume, Number(count) || 0);
-        const nodes = all('.mtp-ch, li.wp-manga-chapter', list);
+        if (!list || attr(list, 'aria-busy') === 'true') return wait('chapter list');
+        // Read a live counter while the list loads. Re-read all metadata only
+        // once the rows arrive, so delayed author, cover and title changes win.
+        const header = txt('.mtp-count', list);
+        const fields = !header && !chapterCounter?.isConnected ? credits(document) : null;
+        const count = (header || fields?.chapters || (chapterCounter?.isConnected ? text(chapterCounter) : '')).replace(/,/g, '');
+        const advertised = /^(\d+)(?:\s+(?:chapters?|releases?))?$/i.exec(count);
+        let byVolume = 0;
+        for (const node of list.querySelectorAll('.mtp-ch-list[data-count]'))
+            byVolume += Number(attr(node, 'data-count')) || 0;
+        const expected = Math.max(byVolume, Number(advertised?.[1]) || 0);
+        const nodes = list.querySelectorAll('.mtp-ch, li.wp-manga-chapter');
         const incomplete = size => wait('chapter list (' + size + ' of ' + expected + ')', 200);
         // During loading there is no need to read each link, date and group
         // until there are enough rows. Check the unique count again afterward.
         if (expected > nodes.length) return incomplete(nodes.length);
+        if (!expected && nodes.length) {
+            // Some pages insert the count and rows in separate renders.
+            if (pendingRows !== nodes.length) {
+                pendingRows = nodes.length;
+                pendingSince = Date.now();
+            }
+            if (Date.now() - pendingSince < 200) return wait('chapter list', 100);
+        }
+        const details = info(fields);
+        if (!details) return wait('details');
         const releases = new Map();
         for (const row of nodes) {
             const link = one('a.mtp-ch-a, a[href]', row);
             const url = path(link);
-            if (!url.startsWith(data.info.url) || !/^[^/?#]+\/?$/.test(url.slice(data.info.url.length))) continue;
+            if (!url.startsWith(details.url)) return wait('chapter links');
+            const rest = url.slice(details.url.length);
+            if (!/^[^/?#]+(?:\/[^/?#]+)*\/?$/.test(rest) || /%(?:2f|5c|2e)/i.test(rest)) return wait('chapter links');
             const name = txt('.mtp-ch-nm', link) || text(link);
-            if (!name) continue;
-            const date = attr(one('time', row), 'datetime') || attr(one('.chapter-release-date a', row), 'title') ||
-                txt('.chapter-release-date, time', row);
+            if (!name) return wait('chapter names');
+            const stamp = one('time, .chapter-release-date', row);
+            const date = attr(stamp, 'datetime') || (stamp && attr(one('a[title]', stamp), 'title')) || text(stamp);
             const scanlator = txt('.chapter-scanlator, .mtp-ch-group, .chapter-translator', row);
-            releases.set(clean(url), {url: clean(url), name, date, scanlator});
+            const address = clean(url);
+            releases.set(address, {url: address, name, date, scanlator});
         }
         if (expected > releases.size) return incomplete(releases.size);
-        if (!releases.size && count !== '0' && !/no chapters|no releases/i.test(text(list))) return wait('chapter list');
+        if (!expected && releases.size && releases.size < options.savedCount) {
+            if (Date.now() - pendingSince < 2500) return wait('saved chapter list', 200);
+            return error('The website did not return the full saved chapter list. Please retry.');
+        }
+        if (!releases.size && advertised?.[1] !== '0' && !/no chapters|no releases/i.test(text(list))) return wait('chapter list');
         const rows = [...releases.values()];
         if (attr(list, 'data-cur') === 'asc' || (toon && ascending(rows))) rows.reverse();
-        return done({info: data.info, chapters: rows});
+        return done({info: details, chapters: rows});
     }
 
     // The change-order control can reverse the site's list. Require a fully
@@ -187,18 +203,21 @@ function makeSiteReader(options, dom) {
 
     function reader() {
         const root = one('.reading-content');
-        if (!root) return wait('reader');
+        if (!root || attr(root, 'aria-busy') === 'true') return wait('reader');
         const pages = [];
-        let previous = null;
-        for (const img of all('.page-break img, img.wp-manga-chapter-img', root)) {
+        for (const img of root.querySelectorAll('.page-break, .page-break img, img.wp-manga-chapter-img')) {
             if (img.closest('noscript, .ads, .ad, [hidden]') || attr(img, 'id') === 'image-99999') continue;
+            if (img.tagName !== 'IMG') {
+                // A trailing page slot may be present before its image element.
+                if (img.firstElementChild?.tagName !== 'IMG' && !one('img, .ads, .ad, [hidden], noscript', img))
+                    return wait('page ' + (pages.length + 1));
+                continue;
+            }
             const src = image(img);
             if (!src) return wait('page ' + (pages.length + 1));
             if (/\/assets\/publication\/media\/image\//.test(src)) continue;
             const id = /^image-(\d+)$/.exec(attr(img, 'id'));
-            if (id && ((previous !== null && Number(id[1]) !== previous + 1) ||
-                (toon && pages.length === 0 && Number(id[1]) !== 0))) return wait('complete page sequence');
-            previous = id ? Number(id[1]) : null;
+            if (id && Number(id[1]) !== pages.length) return wait('complete page sequence');
             pages.push(src);
         }
         const pager = one('#single-pager');

@@ -70,14 +70,22 @@ try {
         $namespace = 'eu.kanade.tachiyomi.extension.all.mangafireweb'
         [xml] $manifest = Get-Content -Raw -LiteralPath 'AndroidManifest.xml'
         $version = $manifest.manifest.GetAttribute('versionName', 'http://schemas.android.com/apk/res/android')
-        $parser = Get-Content -Raw -Encoding utf8 -LiteralPath 'web\MangaFire.js'
+        $parser = (Get-Content -Raw -Encoding utf8 -LiteralPath 'web\PageWindow.js') + "`n" +
+            (Get-Content -Raw -Encoding utf8 -LiteralPath 'web\MangaFire.js')
         $quoted = (ConvertTo-Json -Compress -InputObject $parser).Replace('$', '\$')
         Set-Content -LiteralPath "$work\Embedded.kt" -Encoding utf8 -Value @(
             "package $namespace"
             "internal const val BUILD_VERSION = `"$version`""
             "internal const val MANGA_FIRE_SCRIPT = $quoted"
         )
+        # Compile shared utilities inside each package's own namespace.
         $kotlinSources = @('src', "$work\Embedded.kt")
+        foreach ($shared in @('ChapterDates.kt', 'HistoryOverlap.kt', 'InFlightRequests.kt', 'CatalogFilters.kt', 'PathChecks.kt', 'TitleLabels.kt')) {
+            $content = (Get-Content -LiteralPath "sources\common\$shared" -Raw).
+                Replace('package eu.kanade.tachiyomi.extension.en.websource', "package $namespace")
+            Set-Content -LiteralPath "$work\$shared" -Value $content -Encoding utf8 -NoNewline
+            $kotlinSources += "$work\$shared"
+        }
         $manifestDir = $root
         $metadataName = $version
         $baseName = "tachiyomi-all.mangafireweb-v$version"
@@ -92,8 +100,11 @@ try {
         $xml = (Get-Content -Raw -LiteralPath 'sources\AndroidManifest.xml.in').Replace('__PACKAGE__', $namespace).
             Replace('__VERSION__', $version).Replace('__CODE__', "$code").Replace('__NAME__', $site.name)
         Set-Content -NoNewline -Encoding utf8 -LiteralPath "$work\AndroidManifest.xml" -Value $xml
-        $parser = (Get-Content -Raw -LiteralPath 'web\ReaderCore.js') + "`n" +
-            (Get-Content -Raw -LiteralPath "web\$($site.parser).js")
+        $parser = (Get-Content -Raw -LiteralPath 'web\ReaderCore.js') + "`n"
+        if ($site.parser -eq 'Comix') {
+            $parser += (Get-Content -Raw -LiteralPath 'web\PageWindow.js') + "`n"
+        }
+        $parser += Get-Content -Raw -LiteralPath "web\$($site.parser).js"
         $quoted = (ConvertTo-Json -Compress -InputObject $parser).Replace('$', '\$')
         $origins = (@($site.home) + $site.mirrors | ForEach-Object { ConvertTo-Json -Compress $_ }) -join ', '
         $sourceDir = Join-Path $work 'source'

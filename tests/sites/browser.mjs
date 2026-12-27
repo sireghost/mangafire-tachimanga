@@ -14,7 +14,8 @@ export function makeBrowser(slug) {
     const site = specs[slug];
     const parser = read('build/tests/' + slug + '-parser.js');
     const scripts = JSON.parse(read('build/tests/' + slug + '-scripts.json'));
-    assert.equal(parser, read('web/ReaderCore.js') + '\n' + read('web/' + site.parser + '.js'));
+    const pageWindow = site.parser === 'Comix' ? read('web/PageWindow.js') + '\n' : '';
+    assert.equal(parser, read('web/ReaderCore.js') + '\n' + pageWindow + read('web/' + site.parser + '.js'));
     assert.ok(scripts.install.includes(parser));
     const engine = new Script(parser + '\ncreateWebReader(options)');
     const ready = new Script(scripts.ready);

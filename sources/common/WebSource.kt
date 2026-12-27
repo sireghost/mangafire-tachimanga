@@ -26,12 +26,21 @@ class WebFactory : SourceFactory {
     override fun createSources(): List<Source> = listOf(WebSource())
 }
 
+private data class ReleaseIdentity(val key: String, val author: String, val artist: String) {
+    fun matches(other: ReleaseIdentity): Boolean =
+        key.isNotBlank() && key == other.key && author.isNotBlank() && author == other.author &&
+            artist.isNotBlank() && artist == other.artist
+}
+
+private fun creditKey(value: String): String = value.split(',', ';', '&')
+    .map { matchKey(it) }.filter { it.isNotBlank() }.sorted().joinToString("|")
+
 internal class WebSource(private val supplied: Browser? = null) : HttpSource(), ConfigurableSource {
     override val name = DISPLAY
     override val lang = "en"
     override val supportsLatest = true
     private val saved by lazy { Options(id) }
-    private val releaseKeyCache = mutableMapOf<String, String>()
+    private val releaseKeyCache = mutableMapOf<String, ReleaseIdentity>()
     private val browser: Browser get() = supplied ?: transport(this, saved)
     override val baseUrl: String get() = if (IS_COMIX) saved.home else ORIGINS.first()
     override fun getHomeUrl(): String = if (SERIES == "webtoon") "$baseUrl/home/" else baseUrl
@@ -47,22 +56,26 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
     private fun request(operation: String) = JSONObject().put("action", operation).put("fullCovers", saved.fullCovers)
         .apply { if (operation == "series" && saved.showAliases) put("showAliases", true) }
 
-    private suspend fun mergeReleaseKeys(items: List<SManga>): Map<String, String> = coroutineScope {
+    private suspend fun mergeReleaseKeys(items: List<SManga>): Map<String, ReleaseIdentity> = coroutineScope {
         items.map { item ->
             async {
                 val cached = synchronized(releaseKeyCache) { releaseKeyCache[item.url] }
                 if (cached != null) return@async item.url to cached
                 val path = titlePath(item.url)
-                // Cache a successful empty result too. A failed request stays
-                // uncached so a later search can retry it.
-                val key = if (path == null) null else runCatching {
-                    browser.read(baseUrl + path, request("series"))
-                        .getJSONObject("info").optString("releaseKey").trim()
+                // Cache only a complete identity. Failed or incomplete detail
+                // pages stay uncached so a later search can retry them.
+                val identity = if (path == null) null else runCatching {
+                    val info = browser.read(baseUrl + path, request("series")).getJSONObject("info")
+                    val key = info.optString("releaseKey").trim()
+                    val author = creditKey(info.optString("author"))
+                    val artist = creditKey(info.optString("artist"))
+                    if (key.isBlank() || author.isBlank() || artist.isBlank()) null
+                    else ReleaseIdentity(key, author, artist)
                 }.getOrNull()
-                if (key != null) synchronized(releaseKeyCache) { releaseKeyCache[item.url] = key }
-                item.url to key.orEmpty()
+                if (identity != null) synchronized(releaseKeyCache) { releaseKeyCache[item.url] = identity }
+                item.url to identity
             }
-        }.awaitAll().toMap()
+        }.awaitAll().mapNotNull { (url, identity) -> identity?.let { url to it } }.toMap()
     }
 
     private suspend fun mergeVariants(items: List<SManga>): List<SManga> {
@@ -76,15 +89,15 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
         // needlessly slow on a full catalog page.
         val representatives = titleGroups.values.map { it.first() }
         val releaseKeys = if (representatives.size > 1) mergeReleaseKeys(representatives) else emptyMap()
-        val releaseByTitle = titleGroups.mapValues { (_, group) -> releaseKeys[group.first().url].orEmpty() }
+        val releaseByTitle = titleGroups.mapValues { (_, group) -> releaseKeys[group.first().url] }
         val groups = mutableListOf<MutableList<SManga>>()
         for (item in items) {
             val titleKey = titleKeys.getValue(item)
-            val releaseKey = releaseByTitle[titleKey].orEmpty()
+            val releaseIdentity = releaseByTitle[titleKey]
             val matching = groups.filter { group ->
                 group.any { other ->
                     titleKeys.getValue(other) == titleKey ||
-                        releaseKey.isNotBlank() && releaseByTitle[titleKeys.getValue(other)] == releaseKey
+                        releaseIdentity != null && releaseByTitle[titleKeys.getValue(other)]?.let(releaseIdentity::matches) == true
                 }
             }
             if (matching.isEmpty()) groups.add(mutableListOf(item))

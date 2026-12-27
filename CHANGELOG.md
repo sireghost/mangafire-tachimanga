@@ -1,5 +1,10 @@
 # Changelog
 
+## MangaDistrict Web 1.6.11
+
+- Prevent unrelated series from merging just because MangaDistrict assigns them the same publisher release ID.
+- Require matching author and artist metadata when using the release ID for alternate-title matching.
+
 ## MangaDistrict Web 1.6.10
 
 - Label every merged title variant so Tachimanga always has a selector, including pages without explicit official or uncensored tags.

@@ -41,7 +41,6 @@ internal class Options(id: Long) {
     val edition: String get() = if (SERIES == "series") saved.getString("edition", null)
         ?.takeIf { it in editions.values }.orEmpty() else ""
     val showEdition: Boolean get() = SERIES == "series" && saved.getBoolean("show_edition", true)
-    val mergeTitles: Boolean get() = SERIES == "series" && saved.getBoolean("merge_titles", false)
 
     fun populate(screen: PreferenceScreen) {
         fun choice(id: String, label: String, help: String, choices: Map<String, String>) {
@@ -74,7 +73,6 @@ internal class Options(id: Long) {
         if (SERIES == "series") {
             choice("edition", "Preferred edition", "Break ties between exact matches. Searching for an edition takes priority.", editions)
             toggle("show_edition", "Show edition labels", "Use the title’s official or fan edition label when a chapter has no group.", true)
-            toggle("merge_titles", "Merge title variants", "Combine matching official, fan and alternate editions into one chapter list. Refresh after changing this.", false)
             toggle("web_view", "Use WebView", "Use the site's rendered pages if direct HTML loading fails. This may be slower.", false)
         } else {
             toggle("full_covers", "Full-size covers", "Prefer the original cover where available. Turn off to reduce image traffic.", true)
@@ -145,40 +143,6 @@ internal fun editionLabel(title: String): String? {
         "official" -> "Official edition"
         "fan" -> "Fan edition"
         "unofficial" -> "Unofficial edition"
-        else -> null
-    }
-}
-
-/** A compact label used when several edition pages are merged into one title. */
-internal fun mergedEditionLabel(title: String): String? {
-    val labels = editionLabels(title)
-    return when {
-        "official" in labels && "uncensored" in labels -> "Official · Uncensored"
-        "unofficial" in labels && "uncensored" in labels -> "Unofficial · Uncensored"
-        "fan" in labels && "uncensored" in labels -> "Fan edition · Uncensored"
-        "official" in labels -> "Official"
-        "unofficial" in labels -> "Unofficial"
-        "fan" in labels -> "Fan edition"
-        "uncensored" in labels -> "Uncensored"
-        else -> null
-    }
-}
-
-internal fun pathEditionLabel(path: String): String? {
-    val slug = path.substringAfter("/$SERIES/").substringBefore('/').lowercase(Locale.ROOT)
-    val labels = linkedSetOf<String>()
-    if ("unofficial" in slug) labels.add("unofficial")
-    else if ("official" in slug) labels.add("official")
-    if ("uncensored" in slug) labels.add("uncensored")
-    if ("fan" in slug) labels.add("fan")
-    return when {
-        "official" in labels && "uncensored" in labels -> "Official · Uncensored"
-        "unofficial" in labels && "uncensored" in labels -> "Unofficial · Uncensored"
-        "fan" in labels && "uncensored" in labels -> "Fan edition · Uncensored"
-        "official" in labels -> "Official"
-        "unofficial" in labels -> "Unofficial"
-        "fan" in labels -> "Fan edition"
-        "uncensored" in labels -> "Uncensored"
         else -> null
     }
 }

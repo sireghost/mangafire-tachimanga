@@ -28,26 +28,12 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
     var status = 200
     var retryAfter: String? = null
     val before = WebView.visited.size
-    val officialSeries = series.replace("/series/river/", "/series/river-official/")
-        .replace("The River", "River Sisters (Official)")
-    val variantSeries = series.replace("/series/river/", "/series/river-alt/")
-        .replace("The River", "River Sisters (Official Uncensored)")
-    val plainVariantSeries = variantSeries.replace("/series/river-alt/", "/series/river-uncensored/")
-        .replace("River Sisters (Official Uncensored)", "River Sisters")
-    val variantCatalog = catalog
-        .replace("/series/other/", "/series/river-official/")
-        .replace(">Other<", ">River Sisters (Official)<")
-        .replace("/series/river/", "/series/river-alt/")
-        .replace(">The River<", ">The River's Sister<")
     TransportFixture.reply = { incoming ->
         check(incoming.method == "GET" && incoming.header("Referer") == "$home/")
         check(incoming.url.host == "mangadistrict.com")
         requests.add(incoming.url)
         val final = redirect?.let { incoming.newBuilder().url(it).build() } ?: incoming
         val body = when {
-            incoming.url.encodedPath.startsWith("/series/river-official") -> officialSeries
-            incoming.url.encodedPath.startsWith("/series/river-alt") -> variantSeries
-            incoming.url.encodedPath.startsWith("/series/river-uncensored") -> plainVariantSeries
             incoming.url.queryParameter("adult") == "1" && incoming.url.queryParameter("s") == "The River" -> catalog
             else -> html
         }
@@ -136,33 +122,6 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
     check(adultFallback.mangas.first().title == "The River")
     check(requests.drop(fallbackStart).map { it.queryParameter("adult") } == listOf(null, "1"))
     html = catalog
-    prefs.change("merge_titles", true)
-    html = variantCatalog
-    val merged = source.getSearchManga(1, "River Sister", FilterList())
-    check(merged.mangas.size == 1 && merged.mangas.single().title == "River Sisters")
-    check(merged.mangas.single().url == "merged:/series/river-official/|/series/river-alt/")
-    html = variantCatalog.replace("River Sisters (Official)", "Landlord Sisters (Official)")
-        .replace("The River's Sister", "The Landlord's Sister")
-    val landlord = source.getSearchManga(1, "Landlord Sister", FilterList())
-    check(landlord.mangas.size == 1 && landlord.mangas.single().url.startsWith("merged:"))
-    html = series
-    val mergedUpdate = source.getMangaUpdate(merged.mangas.single(), emptyList(), true, true)
-    check(mergedUpdate.chapters.size == 8)
-    check(mergedUpdate.chapters.count { it.scanlator == "Official" } == 3)
-    check(mergedUpdate.chapters.count { it.scanlator == "Official · Uncensored" } == 3)
-    check(mergedUpdate.chapters.any { it.scanlator == "Official · Example Scans" })
-    check(mergedUpdate.chapters.any { it.scanlator == "Official · Uncensored · Example Scans" })
-    check(source.getMangaUrl(merged.mangas.single()) == "$home/series/river-official/")
-    html = variantCatalog.replace("/series/river-alt/", "/series/river-uncensored/")
-        .replace(">The River's Sister<", ">River Sisters<")
-    val fallbackMerged = source.getSearchManga(1, "River Sister", FilterList())
-    check(fallbackMerged.mangas.size == 1 && fallbackMerged.mangas.single().url ==
-        "merged:/series/river-official/|/series/river-uncensored/")
-    html = series
-    val fallbackUpdate = source.getMangaUpdate(fallbackMerged.mangas.single(), emptyList(), false, true)
-    check(fallbackUpdate.chapters.any { it.scanlator == "Official" })
-    check(fallbackUpdate.chapters.any { it.scanlator == "Uncensored" })
-    prefs.change("merge_titles", false)
     html = "<main>Unexpected layout</main>"
     rejects("catalog") { source.getLatestUpdates(1) }
     println("Passed MangaDistrict settings, filter combinations, edition tags, covers, duplicate cards and empty results.")

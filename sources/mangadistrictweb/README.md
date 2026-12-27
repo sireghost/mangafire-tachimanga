@@ -1,6 +1,6 @@
 # MangaDistrict Web
 
-This release keeps edition-aware merging limited to normalized matching titles with reliable scanlator filters, labels untagged variants, supports volume-qualified chapter links used by uncensored quality variants, includes a fallback label for an untagged base edition, a targeted mature-title search retry, reduces direct HTML allocations, skips metadata thumbnails and prefers mature cover variants.
+This release keeps MangaDistrict titles separate, labels untagged variants, supports volume-qualified chapter links used by uncensored quality variants, includes a fallback label for an untagged base edition, a targeted mature-title search retry, reduces direct HTML allocations, skips metadata thumbnails and prefers mature cover variants.
 
 [Open MangaDistrict](https://mangadistrict.com/) · [Tachimanga repository](https://github.com/sireghost/mangafire-tachimanga/raw/master/index.pb)
 
@@ -20,12 +20,9 @@ Use **Popular**, **Latest**, or a title search. You can paste a MangaDistrict se
 | Exact matches first | On | Ignores common edition tags when searching and ranks exact title matches first on the first results page. Explicit sorting keeps the site's order. |
 | Preferred edition | Website order | Ranks official, uncensored or fan editions first among otherwise matching titles. A label in the search term takes priority. All matching editions remain available. |
 | Show edition labels | On | When no group is listed for a chapter, shows an official, fan or unofficial edition label if the site explicitly names it in the title. Unmarked chapters stay unlabeled. |
-| Merge title variants | Off | Combines matching official, fan and alternate series entries into one chapter list. Each chapter keeps its scanlator and gets an edition label such as Official, Uncensored or Official · Uncensored. |
 | Use WebView | Off | Switch on if direct HTML loading fails. Rendering the site may take longer. |
 
-MangaDistrict can list editions as separate series. Check the edition and chapter numbers before confirming [a migration](https://tachimanga.app/help/guides/source-migration.html). The source preserves distinct release links, including chapters with the same number. A listing repeated on the same results page appears once.
-
-Turn on **Merge title variants** to combine entries with the same normalized title words, such as an official and an unofficial edition. The source keeps every distinct chapter link and labels each edition so Tachimanga can filter by **Official**, **Uncensored**, **Official · Uncensored**, or a site's scanlator. Titles with unrelated names stay separate. Refresh the title after changing the setting. Existing downloads and progress remain tied to their original chapter links, so back up before enabling it.
+MangaDistrict can list official, uncensored and fan editions as separate series. Check the edition and chapter numbers before confirming [a migration](https://tachimanga.app/help/guides/source-migration.html). The source preserves distinct release links, including chapters with the same number. A listing repeated on the same results page appears once. Titles remain separate so you can choose the exact series and scanlator you want.
 
 ## Reading and updates
 

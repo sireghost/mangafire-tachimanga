@@ -5,7 +5,7 @@ Install any of these four unofficial extensions from one store on iPhone or iPad
 | Extension and guide | Version | Language filter | Highlights |
 | --- | --- | --- | --- |
 | [Comix Web](sources/comixweb/README.md) | [1.6.4](https://github.com/sireghost/mangafire-tachimanga/releases/tag/comixweb-v1.6.4) | English | Three domains, genre and tag exclusions, release groups and optional merging |
-| [MangaDistrict Web](sources/mangadistrictweb/README.md) | [1.6.12](https://github.com/sireghost/mangafire-tachimanga/releases/tag/mangadistrictweb-v1.6.12) | English | Same-title edition merging, selectable merged editions, volume-qualified chapter links, direct loading and optional WebView |
+| [MangaDistrict Web](sources/mangadistrictweb/README.md) | [1.6.13](https://github.com/sireghost/mangafire-tachimanga/releases/tag/mangadistrictweb-v1.6.13) | English | Separate official, uncensored and fan series, volume-qualified chapter links, direct loading and optional WebView |
 | [ToonGod Web](sources/toongodweb/README.md) | [1.6.4](https://github.com/sireghost/mangafire-tachimanga/releases/tag/toongodweb-v1.6.4) | English | Alias matching, genre combinations and full-size covers |
 | [MangaFire Web](#mangafire-web) | [1.6.12](https://github.com/sireghost/mangafire-tachimanga/releases/tag/v1.6.12) | Multi | Seven languages, merged editions and selectable scanlator labels |
 
@@ -28,7 +28,7 @@ If an update is missing, allow several minutes for GitHub caches to refresh and 
 
 Installing a new source leaves existing library entries on their original source. To move them, use [Tachimanga’s source migration](https://tachimanga.app/help/guides/source-migration.html). For bulk migration, put the desired source and language first and choose **Use first source with alternative**. Leave **All ratings** selected in the source settings to search the whole catalog. If the site lists separate editions, check the title, edition and chapter numbers. Review matches and enable the backup before confirming. Tachimanga selects matches and transfers progress. Downloaded chapters do not transfer.
 
-All four extensions keep distinct releases by default. Back up your library before enabling chapter merging on Comix or MangaFire. Tachimanga can remove hidden chapters and their progress or download records when it refreshes. Turning merging off restores available chapters after a refresh, but lost records may not return.
+The extensions keep distinct releases by default. Back up your library before enabling chapter merging on Comix or MangaFire. Tachimanga can remove hidden chapters and their progress or download records when it refreshes. Turning merging off restores available chapters after a refresh, but lost records may not return.
 
 ## MangaFire Web
 

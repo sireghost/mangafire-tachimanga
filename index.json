@@ -90,13 +90,13 @@
         "name": "MangaDistrict Web",
         "packageName": "eu.kanade.tachiyomi.extension.en.mangadistrictweb",
         "resources": {
-          "apkUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/mangadistrictweb-v1.6.12/tachiyomi-en.mangadistrictweb-v1.6.12.apk",
+          "apkUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/mangadistrictweb-v1.6.13/tachiyomi-en.mangadistrictweb-v1.6.13.apk",
           "iconUrl": "https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/master/art/mangadistrict-web.png",
-          "jarUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/mangadistrictweb-v1.6.12/tachiyomi-en.mangadistrictweb-v1.6.12.jar"
+          "jarUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/mangadistrictweb-v1.6.13/tachiyomi-en.mangadistrictweb-v1.6.13.jar"
         },
         "extensionLib": "1.6",
-        "versionCode": "106012",
-        "versionName": "1.6.12",
+        "versionCode": "106013",
+        "versionName": "1.6.13",
         "contentWarning": "CONTENT_WARNING_MIXED",
         "sources": [
           {

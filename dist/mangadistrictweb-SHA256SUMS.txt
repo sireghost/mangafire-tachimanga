@@ -1,2 +1,2 @@
-026ce0d2bccae5319ebd55277c6683cee5b6d1a45a6e3e210527da206ddfa338  tachiyomi-en.mangadistrictweb-v1.6.12.jar
-464da803c1d863eeebd231365c813acb330f978a2ec9d7aa9d05150089bc8f33  tachiyomi-en.mangadistrictweb-v1.6.12.apk
+475e64e0b2b92d16ac6017559e16db6f9ccd4b4a2cc1fb214c4360765c36140e  tachiyomi-en.mangadistrictweb-v1.6.13.jar
+9136407078c7fbafccf45c8e4de88dfbad5d39c8e189a0b55126c9702862108a  tachiyomi-en.mangadistrictweb-v1.6.13.apk

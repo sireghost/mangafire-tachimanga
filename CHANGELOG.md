@@ -1,5 +1,11 @@
 # Changelog
 
+## MangaDistrict Web 1.6.13
+
+- Remove MangaDistrict title merging and its settings entry completely.
+- Keep official, uncensored and fan series as separate results with their original chapter lists.
+- Keep legacy `merged:` library URLs readable by updating them from their first source path. Re-add those titles to split them cleanly.
+
 ## MangaDistrict Web 1.6.12
 
 - Revert alternate-name merging based on MangaDistrict publisher IDs, which are shared by unrelated series.

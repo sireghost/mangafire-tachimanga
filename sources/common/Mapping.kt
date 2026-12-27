@@ -15,7 +15,6 @@ import java.util.Locale
 // `/series/title/v1/chapter-10_1/`. Keep the first segment separate for
 // title validation and retain every later segment as the chapter path.
 private val route = Regex("""/$SERIES/([^/\\?#]+)(?:/([^\\?#]*[^/\\?#]))?/?""")
-private const val MERGED_PREFIX = "merged:"
 private val invalid = Regex("""(?i)%2f|%5c|%2e|[\x00-\x20\\]""")
 private fun segments(input: String): List<String>? {
     val raw = input.substringBefore('?').substringBefore('#')
@@ -38,14 +37,9 @@ internal fun titlePath(input: String): String? {
     return "/$SERIES/${parts[1]}" + if (IS_COMIX) "" else "/"
 }
 
-internal fun mergedTitleUrl(paths: List<String>): String? {
-    val valid = paths.mapNotNull { titlePath(it) }.distinct()
-    return valid.takeIf { it.size >= 2 }?.joinToString("|", prefix = MERGED_PREFIX)
-}
-
 internal fun mergedTitlePaths(input: String): List<String>? {
-    if (!input.startsWith(MERGED_PREFIX)) return null
-    val values = input.removePrefix(MERGED_PREFIX).split('|').mapNotNull { titlePath(it) }.distinct()
+    if (!input.startsWith("merged:")) return null
+    val values = input.removePrefix("merged:").split('|').mapNotNull { titlePath(it) }.distinct()
     return values.takeIf { it.size >= 2 }
 }
 internal fun chapterPath(input: String, parent: String? = null): String? {
@@ -122,19 +116,6 @@ internal fun mapChapter(row: JSONObject, parent: String, dates: ChapterDates) = 
     dates,
     row.optBoolean("official"),
 )
-
-/** Keep the edition selectable while retaining a site's chapter group. */
-internal fun editionScanlator(scanlator: String?, edition: String?): String? {
-    val group = scanlator?.trim().orEmpty()
-    val label = edition?.trim().orEmpty()
-    if (label.isBlank()) return group.ifBlank { null }
-    if (group.isBlank()) return label
-    val base = label.substringBefore(" · ")
-    if (group.equals(label, true)) return group
-    if (group.equals(base, true)) return label
-    if (group.startsWith("$base · ", true)) return label + group.substring(base.length)
-    return "$label · $group"
-}
 
 internal fun mergeReleases(releases: List<SChapter>, preferOfficial: Boolean): List<SChapter> {
     val groups = linkedMapOf<String, SChapter>()

@@ -1,6 +1,6 @@
 # Comix Web
 
-This release adds a targeted mature-title search retry, avoids metadata thumbnail downloads and prefers full-size mature covers.
+This release keeps the targeted mature-title search retry, avoids metadata thumbnail downloads and prefers a full-size cover when duplicate catalog cards disagree.
 
 [Official Comix domain list](https://comix.name/) · [Tachimanga repository](https://github.com/sireghost/mangafire-tachimanga/raw/master/index.pb)
 

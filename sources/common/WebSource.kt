@@ -163,18 +163,21 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
         // so bulk migration can still find the intended title.
         val requestedRating = filters.filterIsInstance<Choice>()
             .firstOrNull { it.name == "Content rating" }?.value() ?: saved.rating
+        // MangaDistrict hides mature titles from its normal search. ToonGod's
+        // alias-aware result cards cover alternate names, so retry that source
+        // only when the first request was genuinely empty.
+        val needsMatureRetry = results.mangas.isEmpty() ||
+            (SERIES == "series" && results.mangas.none { matchKey(it.title) == matchKey(term) })
         if (!IS_COMIX && page == 1 && term.isNotBlank() && requestedRating == "all" &&
+            needsMatureRetry &&
             saved.rank && filters.none { it.name == "Sort by" && it.state != 0 }) {
-            val key = matchKey(term)
-            if (results.mangas.isEmpty() || results.mangas.none { matchKey(it.title) == key }) {
-                val mature = browse(page, term, filters, ratingOverride = "1")
-                if (results.mangas.isEmpty()) results = mature
-                else if (mature.mangas.isNotEmpty()) {
-                    results = MangasPage(
-                        (mature.mangas + results.mangas).distinctBy { it.url },
-                        results.hasNextPage || mature.hasNextPage,
-                    )
-                }
+            val mature = browse(page, term, filters, ratingOverride = "1")
+            if (results.mangas.isEmpty()) results = mature
+            else if (mature.mangas.isNotEmpty()) {
+                results = MangasPage(
+                    (mature.mangas + results.mangas).distinctBy { it.url },
+                    results.hasNextPage || mature.hasNextPage,
+                )
             }
         }
         if (!saved.rank || page > 1 || term.isBlank() ||

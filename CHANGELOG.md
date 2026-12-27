@@ -1,5 +1,12 @@
 # Changelog
 
+## Comix Web 1.6.5, MangaDistrict Web 1.6.18, MangaDistrict Merge 1.6.4 and ToonGod Web 1.6.5
+
+- Prefer a later full-size cover when duplicate catalog cards first expose only a thumbnail.
+- Keep the first non-empty cover when duplicate cards provide equivalent image sizes.
+- Avoid a second mature-title migration request on ToonGod when alias-aware results are already present.
+- Add regression coverage for duplicate-card cover selection in Comix and ToonGod WebView catalogs.
+
 ## MangaFire Web 1.6.13
 
 - Select the largest available poster from `srcset` when MangaFire provides multiple cover sizes.

@@ -10,6 +10,16 @@ function makeSiteReader(options, dom) {
     let cachedInfoPath = '';
     const fullCover = url => options.fullCovers !== false && toon
         ? url.replace(/-\d+x\d+(?=\.(?:jpe?g|png|webp)(?:[?#]|$))/i, '') : url;
+    // Search pages can render the same title more than once. Keep a later
+    // full-size candidate when the first card only supplied a WordPress
+    // thumbnail, while preserving the first non-empty URL for equal-sized
+    // variants.
+    const betterCover = (current, candidate) => {
+        if (!candidate) return current || '';
+        if (!current) return candidate;
+        const small = /-\d+x\d+(?=\.(?:jpe?g|png|webp)(?:[?#]|$))/i;
+        return small.test(current) && !small.test(candidate) ? candidate : current;
+    };
 
     function aliases(value) {
         // Some ToonGod cards pair a romanization with Hangul using a comma.
@@ -65,13 +75,24 @@ function makeSiteReader(options, dom) {
             if (!series(url)) continue;
             const pic = all('.item-thumb img, .tab-thumb img', card).find(el => !el.closest('noscript')) || one('img', card);
             const title = text(link) || attr(link, 'title') || attr(pic, 'alt');
-            if (title && !rows.get(clean(url))?.cover) {
-                const item = {url: clean(url), title, cover: fullCover(image(pic, options.fullCovers !== false))};
+            if (title) {
+                const key = clean(url);
+                const candidate = fullCover(image(pic, options.fullCovers !== false));
+                const existing = rows.get(key);
+                if (existing) {
+                    existing.cover = betterCover(existing.cover, candidate);
+                    if (toon && options.matchAliases) {
+                        const other = credits(card).alternative;
+                        if (other) existing.aliases = aliases([...(existing.aliases || []), ...aliases(other)].join(' / '));
+                    }
+                    continue;
+                }
+                const item = {url: key, title, cover: candidate};
                 if (toon && options.matchAliases) {
                     const other = credits(card).alternative;
                     if (other) item.aliases = aliases(other);
                 }
-                rows.set(item.url, item);
+                rows.set(key, item);
             }
         }
         const nav = one('.wp-pagenavi, .nav-links, .pagination');

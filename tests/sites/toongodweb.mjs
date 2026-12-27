@@ -27,6 +27,17 @@ test('ToonGod uses both card formats, prefers large covers and handles the final
     assert.equal(open('catalog', last, '/webtoons/page/118/', { page: 118 }).step().next, false);
 });
 
+test('ToonGod replaces a duplicate thumbnail when a later card has the full cover', () => {
+    const first = archive.replace(
+        '<div class="page-item-detail">',
+        '<div class="page-item-detail"><div class="post-title"><a href="' + path + '">Winter Traveler</a></div>' +
+        '<div class="item-thumb"><img src="' + cover + '-350x476.webp"></div></div>' +
+        '<div class="page-item-detail">',
+    );
+    const result = open('catalog', first, '/webtoons/').step();
+    assert.equal(result.items[0].cover, cover + '.webp');
+});
+
 test('ToonGod reads the site’s explicit empty-state notice and waits if the catalog is not rendered', () => {
     const blank = '<html><body><main></main></body></html>';
     const page = open('catalog', blank, '/?s=missing');

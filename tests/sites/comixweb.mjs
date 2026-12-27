@@ -30,6 +30,19 @@ test('list catalog, full cover URLs, first, last and numeric-only navigation', (
     assert.equal(grid.step().next, false);
 });
 
+test('catalog replaces a duplicate small Comix cover with the full image', () => {
+    const duplicate = html('archive').replace(
+        '    </div></div>\n    <nav',
+        '        <article class="lrow"><a class="lrow__poster" href="/title/bb1-ocean">' +
+        '<img src="/images/covers/bb/11/ocean.jpg"></a><a class="lrow__title-link" ' +
+        'href="/title/bb1-ocean"><h3 class="lrow__title">Ocean</h3></a></article>\n' +
+        '    </div></div>\n    <nav',
+    );
+    const result = open('catalog', duplicate, '/browse/').step();
+    assert.equal(result.items.find(x => x.url === '/title/bb1-ocean').cover,
+        'https://comix.li/images/covers/bb/11/ocean.jpg');
+});
+
 test('wrong page, incomplete load, site errors and genuine empty results', () => {
     const list = open('catalog', html('archive'), '/browse?page=2', {page: 2});
     assert.equal(list.step().state, 'wait');

@@ -14,6 +14,14 @@ function makeSiteReader(options, dom) {
         return original && src.includes('/images/covers/')
             ? src.replace(/@280(?=\.(?:jpe?g|png|webp)(?:[?#]|$))/i, '') : src;
     };
+    // A title can appear in more than one card layout. Prefer a later
+    // full-size image if the first duplicate only exposed the @280 poster.
+    const betterCover = (current, candidate) => {
+        if (!candidate) return current || '';
+        if (!current) return candidate;
+        const small = /@280(?=\.(?:jpe?g|png|webp)(?:[?#]|$))/i;
+        return small.test(current) && !small.test(candidate) ? candidate : current;
+    };
     function pager(root) {
         const nav = one('.npager', root);
         if (!nav) return {current: 1, next: null};
@@ -40,7 +48,12 @@ function makeSiteReader(options, dom) {
             if (!url) continue;
             const pic = one('.lrow__poster img, .card__poster-wrap img', card);
             const title = txt('.lrow__title, .card__title', card) || attr(link, 'aria-label') || attr(pic, 'alt');
-            if (title && !entries.has(url)) entries.set(url, {url, title, cover: cover(pic)});
+            if (title) {
+                const candidate = cover(pic);
+                const existing = entries.get(url);
+                if (existing) existing.cover = betterCover(existing.cover, candidate);
+                else entries.set(url, {url, title, cover: candidate});
+            }
         }
         if (!entries.size) return wait('catalog');
         return done({items: [...entries.values()], next: !!nav.next});

@@ -1,6 +1,6 @@
 # MangaDistrict Merge
 
-This is a separate MangaDistrict source for users who want edition pages combined. The existing **MangaDistrict Web** source stays unchanged and keeps every series separate. It also selects the largest available `srcset` cover when the site omits a dedicated full-size cover attribute.
+This is a separate MangaDistrict source for users who want edition pages combined. The existing **MangaDistrict Web** source stays unchanged and keeps every series separate. It also selects the largest available `srcset` cover when the site omits a dedicated full-size cover attribute and upgrades duplicate-card cover selection in WebView.
 
 [Open MangaDistrict](https://mangadistrict.com/) · [Tachimanga repository](https://github.com/sireghost/mangafire-tachimanga/raw/master/index.pb)
 

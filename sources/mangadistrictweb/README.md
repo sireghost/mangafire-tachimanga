@@ -1,6 +1,6 @@
 # MangaDistrict Web
 
-This release keeps MangaDistrict titles separate, prefers full-size cover images by default even when duplicate cards appear, selects the largest available `srcset` cover when needed, lets you switch to smaller covers to reduce image traffic, labels untagged variants, supports volume-qualified chapter links used by uncensored quality variants, includes a fallback label for an untagged base edition, and improves mature-title migration searches.
+This release keeps MangaDistrict titles separate, prefers full-size cover images by default even when duplicate cards appear, selects the largest available `srcset` cover when needed, lets you switch to smaller covers to reduce image traffic, labels untagged variants, supports volume-qualified chapter links used by uncensored quality variants, includes a fallback label for an untagged base edition, improves mature-title migration searches, and upgrades duplicate-card cover selection in WebView.
 
 [Open MangaDistrict](https://mangadistrict.com/) · [Tachimanga repository](https://github.com/sireghost/mangafire-tachimanga/raw/master/index.pb)
 

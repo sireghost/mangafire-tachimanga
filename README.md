@@ -4,10 +4,10 @@ Install any of these five unofficial extensions from one store on iPhone or iPad
 
 | Extension and guide | Version | Language filter | Highlights |
 | --- | --- | --- | --- |
-| [Comix Web](sources/comixweb/README.md) | [1.6.4](https://github.com/sireghost/mangafire-tachimanga/releases/tag/comixweb-v1.6.4) | English | Three domains, genre and tag exclusions, release groups and optional merging |
-| [MangaDistrict Web](sources/mangadistrictweb/README.md) | [1.6.17](https://github.com/sireghost/mangafire-tachimanga/releases/tag/mangadistrictweb-v1.6.17) | English | Separate official, uncensored and fan series, adjustable cover quality, high-resolution srcset covers, volume-qualified chapter links, direct loading and optional WebView |
-| [MangaDistrict Merge](sources/mangadistrictmergeweb/README.md) | [1.6.3](https://github.com/sireghost/mangafire-tachimanga/releases/tag/mangadistrictmergeweb-v1.6.3) | English | Conservative edition merging by exact title, author and compatible artist metadata, high-resolution covers, with edition and scanlator labels |
-| [ToonGod Web](sources/toongodweb/README.md) | [1.6.4](https://github.com/sireghost/mangafire-tachimanga/releases/tag/toongodweb-v1.6.4) | English | Alias matching, genre combinations and full-size covers |
+| [Comix Web](sources/comixweb/README.md) | [1.6.5](https://github.com/sireghost/mangafire-tachimanga/releases/tag/comixweb-v1.6.5) | English | Three domains, genre and tag exclusions, release groups, optional merging and duplicate-card cover selection |
+| [MangaDistrict Web](sources/mangadistrictweb/README.md) | [1.6.18](https://github.com/sireghost/mangafire-tachimanga/releases/tag/mangadistrictweb-v1.6.18) | English | Separate official, uncensored and fan series, adjustable cover quality, high-resolution srcset covers, duplicate-card cover selection, volume-qualified chapter links, direct loading and optional WebView |
+| [MangaDistrict Merge](sources/mangadistrictmergeweb/README.md) | [1.6.4](https://github.com/sireghost/mangafire-tachimanga/releases/tag/mangadistrictmergeweb-v1.6.4) | English | Conservative edition merging by exact title, author and compatible artist metadata, high-resolution covers, duplicate-card cover selection, with edition and scanlator labels |
+| [ToonGod Web](sources/toongodweb/README.md) | [1.6.5](https://github.com/sireghost/mangafire-tachimanga/releases/tag/toongodweb-v1.6.5) | English | Alias matching, genre combinations, full-size covers and duplicate-card cover selection |
 | [MangaFire Web](#mangafire-web) | [1.6.13](https://github.com/sireghost/mangafire-tachimanga/releases/tag/v1.6.13) | Multi | Seven languages, merged editions, selectable scanlator labels and refreshed high-resolution cover caching |
 
 ## Install and update

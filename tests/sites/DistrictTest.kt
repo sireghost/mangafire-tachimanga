@@ -41,7 +41,7 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
             .apply { retryAfter?.let { header("Retry-After", it) } }
             .body(body.toResponseBody()).build()
     }
-    check(prefs.getValue("web_view").currentValue == false)
+    check(prefs.getValue("web_view").currentValue == false && prefs.getValue("full_covers").currentValue == true)
     check(prefs.getValue("rank").currentValue == true && prefs.getValue("rating").currentValue == "all")
     val latest = source.getLatestUpdates(1)
     check(latest.hasNextPage && latest.mangas.size == 2)
@@ -153,6 +153,10 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
     )
     val fullCover = source.getSearchManga(1, "$home$path", FilterList()).mangas.single()
     check(fullCover.thumbnail_url == "https://cdn.mangadistrict.com/thumbnail/river-full.webp")
+    prefs.change("full_covers", false)
+    val smallCover = source.getSearchManga(1, "$home$path", FilterList()).mangas.single()
+    check(smallCover.thumbnail_url == "https://cdn.mangadistrict.com/thumbnail/river.webp")
+    prefs.change("full_covers", true)
     html = series
     val prior = requests.size
     for (foreign in listOf("https://mangadistrict.com.invalid/series/river/?a=secret",

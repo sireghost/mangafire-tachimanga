@@ -73,6 +73,7 @@ internal class Options(id: Long) {
         if (SERIES == "series") {
             choice("edition", "Preferred edition", "Break ties between exact matches. Searching for an edition takes priority.", editions)
             toggle("show_edition", "Show edition labels", "Use the title’s official or fan edition label when a chapter has no group.", true)
+            toggle("full_covers", "Full-size covers", "Prefer MangaDistrict’s complete cover image. Turn off to reduce image traffic.", true)
             toggle("web_view", "Use WebView", "Use the site's rendered pages if direct HTML loading fails. This may be slower.", false)
         } else {
             toggle("full_covers", "Full-size covers", "Prefer the original cover where available. Turn off to reduce image traffic.", true)

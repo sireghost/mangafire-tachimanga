@@ -1,6 +1,6 @@
 # MangaDistrict Web
 
-This release keeps MangaDistrict titles separate, prefers full-size cover images even when duplicate cards appear, labels untagged variants, supports volume-qualified chapter links used by uncensored quality variants, includes a fallback label for an untagged base edition, and improves mature-title migration searches.
+This release keeps MangaDistrict titles separate, prefers full-size cover images by default even when duplicate cards appear, lets you switch to smaller covers to reduce image traffic, labels untagged variants, supports volume-qualified chapter links used by uncensored quality variants, includes a fallback label for an untagged base edition, and improves mature-title migration searches.
 
 [Open MangaDistrict](https://mangadistrict.com/) · [Tachimanga repository](https://github.com/sireghost/mangafire-tachimanga/raw/master/index.pb)
 
@@ -20,6 +20,7 @@ Use **Popular**, **Latest**, or a title search. You can paste a MangaDistrict se
 | Exact matches first | On | Ignores common edition tags when searching and ranks exact title matches first on the first results page. Explicit sorting keeps the site's order. |
 | Preferred edition | Website order | Ranks official, uncensored or fan editions first among otherwise matching titles. A label in the search term takes priority. All matching editions remain available. |
 | Show edition labels | On | When no group is listed for a chapter, shows an official, fan or unofficial edition label if the site explicitly names it in the title. Unmarked chapters stay unlabeled. |
+| Full-size covers | On | Uses MangaDistrict’s complete cover image where available. Turn it off to reduce image traffic and use smaller previews. |
 | Use WebView | Off | Switch on if direct HTML loading fails. Rendering the site may take longer. |
 
 MangaDistrict can list official, uncensored and fan editions as separate series. Check the edition and chapter numbers before confirming [a migration](https://tachimanga.app/help/guides/source-migration.html). The source preserves distinct release links, including chapters with the same number. A listing repeated on the same results page appears once. Titles remain separate so you can choose the exact series and scanlator you want.

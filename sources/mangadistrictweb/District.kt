@@ -97,9 +97,10 @@ private fun Element.links(selector: String): String =
 private fun Element.links(selector: Evaluator): String =
     select(selector).map { it.text().trim() }.filter { it.isNotBlank() }.distinct().joinToString(", ")
 
-private fun Element?.picture(): String {
+private fun Element?.picture(preferFull: Boolean = true): String {
     val img = this ?: return ""
-    for (field in COVER_FIELDS) {
+    val fields = if (preferFull) FULL_COVER_FIELDS else SMALL_COVER_FIELDS
+    for (field in fields) {
         val value = img.attr(field).trim()
         if (value.isBlank() || value.startsWith("data:", true)) continue
         val link = img.absUrl(field)
@@ -118,7 +119,8 @@ private fun coverQuality(url: String): Int = when {
 // MangaDistrict exposes a complete cover in data-mature-static and a smaller
 // catalog thumbnail in data-default-src. Prefer the complete image whenever
 // both are present, including on title pages where og:image is thumbnail-only.
-private val COVER_FIELDS = arrayOf("data-mature-static", "data-original", "data-original-src", "data-src", "data-lazy-src", "data-default-src", "src")
+private val FULL_COVER_FIELDS = arrayOf("data-mature-static", "data-original", "data-original-src", "data-src", "data-lazy-src", "data-default-src", "src")
+private val SMALL_COVER_FIELDS = arrayOf("data-default-src", "data-src", "data-lazy-src", "data-original", "data-original-src", "src", "data-mature-static")
 private val NON_LETTER = Regex("[^a-z]")
 private val TITLE_LINK = QueryParser.parse(".post-title a[href]")
 private val PHOTO = QueryParser.parse(".item-thumb img, .tab-thumb img")
@@ -160,15 +162,15 @@ internal fun parseDistrict(document: Document, requestPath: String, options: JSO
     if (document.selectFirst("form.post-password-form, .chapter-protected, .chapter-login-required") != null)
         throw IOException("This chapter requires access on the website.")
     return when (options.getString("action")) {
-        "catalog" -> catalog(document, options.optInt("page", 1))
-        "series" -> series(document, requestPath, options.optBoolean("chapters"))
+        "catalog" -> catalog(document, options.optInt("page", 1), options.optBoolean("fullCovers", true))
+        "series" -> series(document, requestPath, options.optBoolean("chapters"), options.optBoolean("fullCovers", true))
         "reader" -> reader(document)
         else -> throw IOException("Unsupported MangaDistrict operation.")
     }
 }
 
 private val noMatches = Regex("""(?i)\b(?:no (?:posts?|results?|mangas?|titles?|comics?|matches|series) (?:were |was )?(?:found|available)|nothing found|did not match|couldn.t find|no matches)\b""")
-private fun catalog(doc: Document, page: Int): JSONObject {
+private fun catalog(doc: Document, page: Int, fullCovers: Boolean): JSONObject {
     val items = linkedMapOf<String, JSONObject>()
     for (row in doc.select(CARD_ROWS)) {
         val link = row.selectFirst(TITLE_LINK) ?: row.selectFirst(".item-thumb a[href], .tab-thumb a[href]") ?: continue
@@ -179,7 +181,7 @@ private fun catalog(doc: Document, page: Int): JSONObject {
             ?: row.selectFirst("img")
         val title = link.text().trim().ifBlank { link.attr("title").trim() }.ifBlank { img?.attr("alt").orEmpty().trim() }
         if (title.isNotBlank()) {
-            val cover = img.picture()
+            val cover = img.picture(fullCovers)
             val current = items[path]
             if (current == null || coverQuality(cover) > coverQuality(current.optString("cover"))) {
                 items[path] = JSONObject().put("url", path)
@@ -199,7 +201,7 @@ private fun catalog(doc: Document, page: Int): JSONObject {
     return JSONObject().put("items", JSONArray(items.values.toList())).put("next", next && items.isNotEmpty())
 }
 
-private fun series(doc: Document, requestPath: String, fetchChapters: Boolean): JSONObject {
+private fun series(doc: Document, requestPath: String, fetchChapters: Boolean, fullCovers: Boolean): JSONObject {
     val path = titlePath(requestPath) ?: throw IOException("Invalid series address.")
     val title = doc.value("h1.mtp-title, .post-title h1, h1")
     if (title.isBlank()) throw IOException("This title could not be loaded.")
@@ -213,7 +215,7 @@ private fun series(doc: Document, requestPath: String, fetchChapters: Boolean): 
     val summary = doc.selectFirst(SUMMARY)
     val description = summary?.select("p")?.map { it.text().trim() }?.filter { it.isNotBlank() }
         ?.joinToString("\n\n").orEmpty().ifBlank { summary?.text().orEmpty() }
-    val cover = doc.selectFirst(DETAIL_COVER).picture().ifBlank {
+    val cover = doc.selectFirst(DETAIL_COVER).picture(fullCovers).ifBlank {
         doc.selectFirst(META_COVER)?.absUrl("content")?.takeIf { imageUrl(it, false) != null }.orEmpty()
     }
     val info = JSONObject().put("url", path).put("title", title).put("cover", cover).put("description", description)

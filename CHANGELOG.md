@@ -1,5 +1,10 @@
 # Changelog
 
+## MangaDistrict Web 1.6.16
+
+- Add a **Full-size covers** setting for MangaDistrict. It is enabled by default and can be turned off to reduce image traffic.
+- Keep full-size cover selection and duplicate-card quality handling when the setting is enabled.
+
 ## MangaDistrict Web 1.6.15
 
 - Keep the highest-quality cover when MangaDistrict repeats a title card with different image URLs.

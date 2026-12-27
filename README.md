@@ -16,7 +16,7 @@ If this store is already saved, **keep the existing entry**. Otherwise, go to **
 <https://github.com/sireghost/mangafire-tachimanga/raw/master/index.pb>
 
 1. Open **Browse → Extensions**, enable **English** for the three English extensions and **Multi** for MangaFire. All four sites host mixed content, so a filter that hides mixed or 18+ sources can hide these entries.
-2. Pull down to refresh. Choose an extension and tap **Add** or **Install** the first time. Later releases appear as **Update**. If the current version is installed, **Installed** is expected.
+2. Pull down to refresh. Choose an extension and tap **Add** or **Install** the first time. Later releases appear as **Update**. If the current version is installed, **Installed** is expected. A manually imported APK or JAR is a separate installation in Tachimanga, so remove that copy and install the repository entry once if you want its future **Update** button.
 3. In **Browse → Sources**, open the source in your preferred language. Try **Popular**, **Latest**, a title search or a series link. Check that you can open a chapter.
 4. For Comix, choose the domain in source settings. The [Comix hub](https://comix.name/) lists comix.li, comix.st and comix.ws. The extension stores one library entry per series across all three.
 

@@ -12,8 +12,11 @@ import java.util.concurrent.TimeUnit
  * The native callback may return a JSON-quoted string or a raw JavaScript string.
  */
 internal class TestBrowser : Closeable {
-    private val worker = ProcessBuilder("node.exe", "tests/sites/bridge.mjs")
-        .redirectError(ProcessBuilder.Redirect.INHERIT).start()
+    // The UTF-8 pipe carries unescaped titles, Korean character ranges and search filters.
+    private val command = System.getProperty("test.webkit")?.let { python ->
+        listOf(python, "-X", "utf8", "-u", "tests/webkit_smoke.py", "--bridge")
+    } ?: listOf("node.exe", "tests/sites/bridge.mjs")
+    private val worker = ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.INHERIT).start()
     private val input = worker.outputStream.bufferedWriter(Charsets.UTF_8)
     private val output = worker.inputStream.bufferedReader(Charsets.UTF_8)
 
@@ -39,12 +42,15 @@ internal class TestBrowser : Closeable {
 
     init {
         check(WebView.evaluate == null && WebView.replies.isEmpty())
-        WebView.evaluate = { id, url, code ->
+        WebView.evaluate = { id, url, code, images ->
             val tick = ticks.getOrDefault(id, 0)
             val message = JSONObject().put("id", id).put("url", redirect ?: url).put("script", code)
                 .put("mode", if (raw) "raw" else "quoted")
             val document = route(url.toHttpUrl(), tick)
-            if (tick == 0) check(!document.isNullOrBlank()) { "No offline page for $url" }
+            if (tick == 0) {
+                check(!document.isNullOrBlank()) { "No offline page for $url" }
+                message.put("images", images)
+            }
             if (document != null) message.put("html", document)
             ticks[id] = tick + 1
             send(message).getString("result")
@@ -59,7 +65,7 @@ internal class TestBrowser : Closeable {
         WebView.evaluate = null
         WebView.dispose = null
         input.close()
-        if (!worker.waitFor(5, TimeUnit.SECONDS)) {
+        if (!worker.waitFor(15, TimeUnit.SECONDS)) {
             worker.destroyForcibly()
             error("Browser test worker did not stop")
         }

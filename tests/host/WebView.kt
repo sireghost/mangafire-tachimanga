@@ -37,7 +37,7 @@ class WebView(val context: Context) {
         scripts.add(code)
         // A missing callback and an explicit Java null are different events.
         if (replies.isNotEmpty()) callback.onReceiveValue(replies.removeFirst())
-        else evaluate?.invoke(id, pageUrl, code)?.let(callback::onReceiveValue)
+        else evaluate?.invoke(id, pageUrl, code, settings.loadsImagesAutomatically)?.let(callback::onReceiveValue)
     }
 
     fun destroy() {
@@ -53,7 +53,7 @@ class WebView(val context: Context) {
         val scripts = mutableListOf<String>()
         val replies = LinkedList<String?>()
         private var nextId = 0
-        var evaluate: ((Int, String, String) -> String)? = null
+        var evaluate: ((Int, String, String, Boolean) -> String)? = null
         var dispose: ((Int) -> Unit)? = null
         var destroyed = 0
     }

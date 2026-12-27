@@ -17,11 +17,12 @@ The tests use the current signed files in `jar/` and `apk/`. They check manifest
 
 - `-LoadCycles` runs repeated refreshes with 2,499 releases per source and a 96 MiB heap. Timings cover desktop code with prepared responses.
 - `-UpgradeFrom` requires a trusted earlier store commit available locally. The test extracts archived JARs from Git, checks the exact blob IDs and compares saved preferences, chapter links, scanlators and reader pages after upgrading. Only selected extensions with newer versions are tested.
-- For an optional browser check, run the following in a Python virtual environment after the full test suite. Playwright serves synthetic documents and images locally in a desktop WebKit build at phone and desktop sizes. Installation prompts, actual iOS performance and live website behavior still need device checks.
+- For an optional browser check, run the following in a Python virtual environment. `-WebKit` runs the signed extensions’ OkHttp 5 and upgrade tests with a phone-sized WebKit viewport. The last command also checks slow reader navigation at phone and desktop sizes. Playwright serves the test documents and images locally. Installation prompts, actual iOS performance and live website behavior still need device checks.
 
 ```powershell
 python -m pip install playwright==1.56.0
 python -m playwright install webkit
+.\test.ps1 -Source all -WebKit -UpgradeFrom fe731984e252804ae6a28186074894be1d56f45b
 python tests/webkit_smoke.py
 ```
 
@@ -55,14 +56,22 @@ python tools/verify_repo.py --previous $previous
 ```
 
 3. Review the staged files, update the guides and changelog, then commit the code and store files together. The generator keeps one current APK and JAR per extension for older clients. It removes obsolete package paths from Git’s index while leaving local copies in place. Unchanged versions keep the release URLs and hashes recorded in [sources/releases.json](../sources/releases.json).
-4. Push only the new tag. Publish **one GitHub Release** with both signed formats for each changed source and `build/<tag>/SHA256SUMS.txt`. Verify every download before updating the stores.
+4. Create an annotated tag at the reviewed commit. Push only that tag with `git push --no-follow-tags origin "refs/tags/$tag"`. Publish **one GitHub Release** with both signed formats for each changed source and `build/<tag>/SHA256SUMS.txt`. Verify every download before updating the stores.
 
 ```powershell
-python tools/verify_repo.py --previous $previous --assets
-# After publishing the same verified commit to master, repo and legacy
-python tools/verify_repo.py --previous $previous --online
+python tools/verify_repo.py --previous $previous --assets &&
+    git push --atomic --no-follow-tags origin HEAD:master HEAD:repo HEAD:legacy &&
+    python tools/verify_repo.py --previous $previous --online
 ```
 
-The verifier checks certificates, package contents, unchanged builds, version increments, source IDs, store indexes and the exact installation URL. Use `--cache` for a custom build cache. Keep all releases still referenced by a current store. Archive older releases before retiring them. Never overwrite an existing version or push all local tags.
+The verifier checks certificates, package contents, unchanged builds, version increments, source IDs, store indexes and the exact installation URL. Use `--cache` for a custom build cache.
+
+## Keep GitHub downloads current
+
+The public branches should contain one APK in `apk/` and one JAR in `jar/` per extension. Both `--stage` and `--check` inspect the Git index. Local build outputs and archived copies can stay on disk.
+
+After the public indexes refresh, compare the tags in [sources/releases.json](../sources/releases.json) with GitHub Releases. A partial update can leave several groups in use. Keep the entire release and its tag while **any** extension still uses it. Back up the assets, release notes and tag before retiring a fully superseded release and its tag. Avoid pushing all local tags, which would restore old versions on GitHub.
+
+Run `python tools/verify_repo.py --inventory` after cleanup. This read-only check repeats the download tests and inspects the GitHub file lists, releases, tags and asset hashes. It reports obsolete downloads and makes no changes.
 
 The [protobuf store](../index.pb) and [ProtoJSON mirror](../index.json) link to signed GitHub Release assets. Older clients use [legacy JSON](../index.min.json) with the `apk/`, `jar/` and `icon/` paths. The `repo` and `legacy` branches stay in sync with `master`.

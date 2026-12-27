@@ -12,9 +12,10 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from update_repo import (
-    ROOT, Package, assign_release, check_tag, load_schema, matches, obsolete_packages, release_group,
+    FORMATS, ROOT, Package, assign_release, check_package_paths, check_tag, load_schema, matches,
+    obsolete_packages, release_group,
 )
-from verify_repo import check_download, entries_by_package, verify_upgrade
+from verify_repo import BRANCHES, check_download, entries_by_package, verify_inventory, verify_upgrade
 
 
 class ReleaseLayoutTest(unittest.TestCase):
@@ -44,6 +45,17 @@ class ReleaseLayoutTest(unittest.TestCase):
         keep = [f"apk/{active}.apk", f"jar/{active}.jar", "dist/local.jar", "archive/" + old + ".jar",
                 "other.jar", "dist/notes.txt", "tachiyomi-en.otherweb-v1.6.4.apk", old + ".jar.old"]
         self.assertEqual(obsolete_packages(keep + retired, [self.package]), sorted(retired))
+
+    def test_check_files_in_git_independently_of_local_copies(self):
+        catalog = [self.package]
+        paths = [self.package.file(kind).as_posix() for kind in FORMATS]
+        check_package_paths(paths, catalog, "Test")
+        for extra in (self.package.file("jar").name, "dist/tachiyomi-en.comixweb-v1.6.1.apk",
+                      "apk/tachiyomi-en.comixweb-v1.6.2.apk", "dist/comixweb-SHA256SUMS.txt"):
+            with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, "obsolete"):
+                check_package_paths(paths + [extra], catalog, "Test")
+        with self.assertRaisesRegex(ValueError, "missing"):
+            check_package_paths(paths[:1], catalog, "Test")
 
     def test_reject_invalid_tags(self):
         for tag in ("", "store-2026.12.28/other", "store-2026.02.29", "store-2026.12.27-0", "../old"):
@@ -81,6 +93,89 @@ class ReleaseLayoutTest(unittest.TestCase):
             response.read.return_value = invalid.encode()
             with self.assertRaisesRegex(ValueError, "Incorrect release checksums"):
                 check_download((url, expected))
+
+
+class PublicInventoryTest(unittest.TestCase):
+    def setUp(self):
+        self.catalog = [
+            Package(slug, slug, "1.6.7", "https://example.org", {"en": str(day)},
+                    f"store-2026.12.{day}", {"apk": "a" * 64, "jar": "b" * 64})
+            for slug, day in (("comixweb", 27), ("toongodweb", 28))
+        ]
+        paths = [pkg.file(kind).as_posix() for pkg in self.catalog for kind in FORMATS]
+        self.api = {
+            f"git/trees/{branch}?recursive=1": dict(
+                sha="abc", truncated=False, tree=[dict(path=name, type="blob") for name in paths]
+            ) for branch in BRANCHES
+        }
+        self.api[""] = dict(default_branch="master")
+        self.releases = self.api["releases?per_page=100&page=1"] = []
+        self.tags = self.api["tags?per_page=100&page=1"] = []
+        for pkg in self.catalog:
+            assets = [dict(name=pkg.file(kind).name, state="uploaded", digest="sha256:" + pkg.digests[kind])
+                      for kind in FORMATS]
+            assets.append(dict(name="SHA256SUMS.txt", state="uploaded"))
+            self.releases.append(dict(tag_name=pkg.tag, assets=assets))
+            self.tags.append(dict(name=pkg.tag))
+
+    def audit(self):
+        with patch("verify_repo.github", side_effect=self.api.__getitem__), contextlib.redirect_stdout(io.StringIO()):
+            verify_inventory(self.catalog)
+
+    def test_keep_both_groups_when_only_one_source_updates(self):
+        self.releases[0]["assets"].append(dict(name="tachiyomi-en.toongodweb-v1.6.6.apk", state="uploaded"))
+        self.tags.append(dict(name="unrelated"))
+        self.audit()
+
+    def test_fail_if_old_installers_are_still_visible_on_a_mirror(self):
+        self.api["git/trees/legacy?recursive=1"]["tree"].append(
+            dict(path="tachiyomi-en.comixweb-v1.6.4.jar", type="blob"))
+        with self.assertRaisesRegex(ValueError, "legacy.*obsolete"):
+            self.audit()
+
+    def test_refuse_incomplete_or_divergent_branch_listings(self):
+        tree = self.api["git/trees/repo?recursive=1"]
+        tree["truncated"] = True
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            self.audit()
+        tree.update(truncated=False, sha="def")
+        with self.assertRaisesRegex(ValueError, "branches differ"):
+            self.audit()
+
+    def test_check_default_code_page(self):
+        self.api[""]["default_branch"] = "old-store"
+        with self.assertRaisesRegex(ValueError, "outside the public store"):
+            self.audit()
+
+    def test_reject_two_versions_of_one_source_in_a_single_release(self):
+        self.releases[0]["assets"].append(dict(name="tachiyomi-en.comixweb-v1.6.1.jar", state="uploaded"))
+        with self.assertRaisesRegex(ValueError, "Multiple versions"):
+            self.audit()
+
+    def test_old_tags_on_the_second_page_are_still_detected(self):
+        self.tags.extend(dict(name=f"other-{i}") for i in range(98))
+        for tag in ("v1.6.10", "toongodweb-v1.6.1", "store-2026.12.26-2"):
+            self.api["tags?per_page=100&page=2"] = [dict(name=tag)]
+            with self.subTest(tag=tag), self.assertRaisesRegex(ValueError, "Superseded GitHub tags"):
+                self.audit()
+
+    def test_superseded_release_and_missing_active_tag(self):
+        self.releases.append(dict(tag_name="store-2026.12.25"))
+        with self.assertRaisesRegex(ValueError, "Superseded GitHub releases"):
+            self.audit()
+        self.releases.pop()
+        self.tags.pop()
+        with self.assertRaisesRegex(ValueError, "Missing GitHub tags"):
+            self.audit()
+
+    def test_asset_upload_and_digest(self):
+        asset = self.releases[0]["assets"][0]
+        asset["state"] = "new"
+        with self.assertRaisesRegex(ValueError, "Missing release asset"):
+            self.audit()
+        asset.update(state="uploaded", digest="sha256:" + "0" * 64)
+        with self.assertRaisesRegex(ValueError, "Wrong GitHub digest"):
+            self.audit()
 
 
 class StoreUpdateTest(unittest.TestCase):

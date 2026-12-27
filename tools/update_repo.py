@@ -26,6 +26,7 @@ RELEASES = f"https://github.com/{REPOSITORY}/releases/download"
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 RELEASE_RECORD = Path("sources/releases.json")
 FORMATS = ("apk", "jar")
+STORE_TAG = re.compile(r"store-([0-9]{4})\.([0-9]{2})\.([0-9]{2})(?:-[1-9][0-9]*)?")
 
 
 def load_schema():
@@ -143,7 +144,7 @@ def packages(release=None):
 
 
 def check_tag(tag):
-    match = re.fullmatch(r"store-([0-9]{4})\.([0-9]{2})\.([0-9]{2})(?:-[1-9][0-9]*)?", tag)
+    match = STORE_TAG.fullmatch(tag)
     if not match:
         raise ValueError(f"Invalid store release tag: {tag}")
     date(*map(int, match.groups()))
@@ -262,14 +263,33 @@ def obsolete_packages(tracked, catalog):
     return sorted(path for path in tracked if path not in expected and (managed.fullmatch(path) or path in sums))
 
 
+def check_package_paths(tracked, catalog, location):
+    """Verify the repository listing independently of ignored local copies."""
+    tracked = set(tracked)
+    stale = obsolete_packages(tracked, catalog)
+    expected = {pkg.file(kind).as_posix() for pkg in catalog for kind in FORMATS}
+    missing = sorted(expected - tracked)
+    if stale or missing:
+        detail = []
+        if stale:
+            detail.append(f"{len(stale)} obsolete package paths including {stale[0]}")
+        if missing:
+            detail.append(f"{len(missing)} missing package paths including {missing[0]}")
+        raise ValueError(f"{location} has {', '.join(detail)}. Review tools/update_repo.py --stage.")
+
+
+def tracked_files():
+    return subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")
+
+
 def stage_outputs(outputs, catalog):
     # Keep old files locally. Upgrade tests obtain archived builds from
     # earlier commits, even when their GitHub releases have been retired.
-    tracked = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")
-    stale = obsolete_packages(tracked, catalog)
+    stale = obsolete_packages(tracked_files(), catalog)
     if stale:
         subprocess.run(["git", "rm", "--quiet", "--cached", "--", *stale], check=True)
     subprocess.run(["git", "add", "--force", "--", *(path.as_posix() for path in outputs)], check=True)
+    check_package_paths(tracked_files(), catalog, "Git index")
     print(f"Staged current store files. Retired {len(stale)} old paths from Git only.")
 
 
@@ -321,6 +341,8 @@ def main():
     changed = [path for path, data in outputs.items() if not matches(path, data)]
     if args.check and changed:
         raise ValueError("Stale store files: " + ", ".join(map(str, changed)))
+    if args.check and (ROOT / ".git").exists():
+        check_package_paths(tracked_files(), catalog, "Git index")
     for path in changed:
         path.parent.mkdir(exist_ok=True)
         path.write_bytes(outputs[path])

@@ -6,12 +6,20 @@ param(
     [string[]] $Source = @('all'),
     [ValidateRange(0, 100000)]
     [int] $LoadCycles = 0,
-    [string] $UpgradeFrom = ''
+    [string] $UpgradeFrom = '',
+    [switch] $WebKit
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Set-StrictMode -Version Latest
 $Cache = [System.IO.Path]::GetFullPath($Cache)
+$runtimeOptions = @('-Dfile.encoding=UTF-8', '-Xverify:all')
+if ($WebKit) {
+    $interpreter = (Get-Command python.exe -CommandType Application | Select-Object -First 1).Source
+    & $interpreter -X utf8 -c 'from playwright.sync_api import sync_playwright'
+    $runtimeOptions += "-Dtest.webkit=$interpreter"
+    Write-Host "Using offline WebKit pages for the OkHttp 5 integration and upgrade tests."
+}
 
 # Prefer the published package. An unlisted development version may only
 # have local build outputs until the store indexes are generated.
@@ -107,7 +115,7 @@ try {
         & $java @common "-Xfriend-paths=$jar" -classpath "$testcp;$metadata" -d "$run\checks.jar" tests\HostTest.kt tests\MangaFireBrowserTest.kt tests\sites\TestBrowser.kt
         & $java '-Dfile.encoding=UTF-8' '-Xverify:all' -cp "$run\checks.jar;$testcp" test.mangafireweb.HostTestKt $jar
         Write-Host "Checking MangaFire with Tachimanga's OkHttp 5 runtime."
-        & $java '-Dfile.encoding=UTF-8' '-Xverify:all' -cp "$run\checks.jar;$runtime;$jar" test.mangafireweb.HostTestKt $jar
+        & $java @runtimeOptions -cp "$run\checks.jar;$runtime;$jar" test.mangafireweb.HostTestKt $jar
     }
     if ($sites.Count) {
         # Source factories are loaded from their real signed packages in isolation.
@@ -115,7 +123,7 @@ try {
         & $java @common -classpath $sitecp -d "$run\sites.jar" tests\sites
         & $java '-Dfile.encoding=UTF-8' '-Xverify:all' -cp "$run\sites.jar;$sitecp" test.sites.SiteTestKt @sites
         Write-Host "Checking the English sources with Tachimanga's OkHttp 5 runtime."
-        & $java '-Dfile.encoding=UTF-8' '-Xverify:all' -cp "$run\sites.jar;$runtime;$Cache\jsoup-1.17.2.jar" test.sites.SiteTestKt @sites
+        & $java @runtimeOptions -cp "$run\sites.jar;$runtime;$Cache\jsoup-1.17.2.jar" test.sites.SiteTestKt @sites
         foreach ($slug in $sites) { node.exe "tests\sites\$slug.mjs" }
     }
     if ($LoadCycles -gt 0) {
@@ -155,7 +163,7 @@ try {
         }
         Write-Host "Replaying signed upgrades from $previous using saved preferences and chapter URLs."
         & $java @common -classpath $hostcp -d "$run\upgrades.jar" tests\upgrades tests\MangaFireBrowserTest.kt tests\sites\TestBrowser.kt
-        & $java -Xmx96m '-Dfile.encoding=UTF-8' '-Xverify:all' -cp "$run\upgrades.jar;$runtime;$Cache\jsoup-1.17.2.jar" test.upgrades.UpgradeTestKt $oldIndex @Source
+        & $java -Xmx96m @runtimeOptions -cp "$run\upgrades.jar;$runtime;$Cache\jsoup-1.17.2.jar" test.upgrades.UpgradeTestKt $oldIndex @Source
     }
 } finally {
     Pop-Location

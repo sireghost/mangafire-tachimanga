@@ -1,9 +1,11 @@
-"""Optional WebKit replay of the scripts exported by test.ps1 -Source all."""
+"""Offline WebKit replay for exported scripts and the signed host integration tests."""
 
+import argparse
 import base64
 import json
 from pathlib import Path
 import re
+import sys
 from time import monotonic
 
 from playwright.sync_api import sync_playwright
@@ -102,24 +104,80 @@ def scripts(slug, action, path):
     return script.replace(sample, json.dumps(options), 1), data["next"]
 
 
-def check(browser, mobile):
-    context = browser.new_context(
+def offline_context(browser, mobile):
+    return browser.new_context(
         viewport={"width": 390, "height": 844} if mobile else {"width": 1280, "height": 900},
         device_scale_factor=3 if mobile else 1, has_touch=mobile, is_mobile=mobile,
         service_workers="block", proxy={"server": "http://127.0.0.1:9"},
     )
-    errors = []
 
+
+def load_document(page, address, html, images=True):
     def serve(route):
         request = route.request
         if request.resource_type == "document" and request.url == address:
-            route.fulfill(content_type="text/html; charset=utf-8", body=html)
-        elif request.resource_type == "image":
+            # Preserve Unicode even on fixture pages that omit a charset.
+            route.fulfill(content_type="text/html; charset=utf-8", body=html.encode("utf-8-sig"))
+        elif images and request.resource_type == "image":
             route.fulfill(content_type="image/png", body=PIXEL)
         else:
             route.abort()
 
-    context.route("**/*", serve)
+    page.route("**/*", serve)
+    page.goto(address, wait_until="domcontentloaded", timeout=10000)
+    if page.url != address or page.evaluate("document.characterSet") != "UTF-8":
+        raise ValueError("Unexpected offline document or encoding")
+
+
+def bridge(browser):
+    """Use one WebKit page per host WebView. Read the same messages as bridge.mjs."""
+    context = offline_context(browser, mobile=True)
+    pages = {}
+    errors = []
+    origins = tuple(url + "/" for site in SITES.values() for url in [site["home"], *site.get("mirrors", [])])
+
+    def evaluate(frame):
+        if "dispose" in frame:
+            pages.pop(frame["dispose"]).close()
+            return {"remaining": len(pages)}
+        key = frame["id"]
+        if key not in pages:
+            if not frame["url"].startswith(origins):
+                raise ValueError("Unrecognized offline site")
+            page = pages[key] = context.new_page()
+            page.on("pageerror", lambda exc: errors.append(str(exc)))
+            page.on("dialog", lambda dialog: dialog.dismiss())
+            load_document(page, frame["url"], frame["html"], frame["images"])
+        elif "html" in frame:
+            # Simulate a delayed render while keeping the installed reader and its state.
+            pages[key].evaluate("""html => {
+                const next = new DOMParser().parseFromString(html, 'text/html');
+                document.head.replaceWith(next.head);
+                document.body.replaceWith(next.body);
+            }""", frame["html"])
+        value = pages[key].evaluate(frame["script"])
+        if errors:
+            raise RuntimeError(errors)
+        if frame["mode"] == "raw" and isinstance(value, str):
+            return {"result": value}
+        return {"result": json.dumps(value, ensure_ascii=False, separators=(",", ":"))}
+
+    try:
+        for line in sys.stdin:
+            try:
+                reply = evaluate(json.loads(line))
+            except Exception as exc:
+                reply = {"error": str(exc)}
+            print(json.dumps(reply), flush=True)
+        if pages or errors:
+            raise RuntimeError(f"WebKit finished with {len(pages)} open pages and errors {errors}")
+    finally:
+        context.close()
+
+
+def check(browser, mobile):
+    context = offline_context(browser, mobile)
+    errors = []
     page = context.new_page()
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     for slug, (folder, series, chapter) in CASES.items():
@@ -128,7 +186,8 @@ def check(browser, mobile):
         for action, path in [("catalog", archive), ("series", series), ("reader", series.rstrip("/") + "/" + chapter)]:
             html = fixture(folder, action)
             address = spec["home"] + path
-            page.goto(address, timeout=10000)
+            page.unroute("**/*")
+            load_document(page, address, html)
             moving = action == "reader" and folder in ("fire", "comix")
             if moving:
                 page.evaluate(READER, {"fire": folder == "fire", "delay": 2300 if mobile else 75})
@@ -157,9 +216,17 @@ def check(browser, mobile):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bridge", action="store_true", help="Serve the Kotlin host tests over stdin and stdout")
+    args = parser.parse_args()
     with sync_playwright() as runtime:
         engine = runtime.webkit.launch(headless=True)
-        print("WebKit", engine.version)
-        check(engine, mobile=True)
-        check(engine, mobile=False)
-        engine.close()
+        try:
+            if args.bridge:
+                bridge(engine)
+            else:
+                print("WebKit", engine.version)
+                check(engine, mobile=True)
+                check(engine, mobile=False)
+        finally:
+            engine.close()

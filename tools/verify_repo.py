@@ -15,9 +15,11 @@ import zipfile
 from google.protobuf import json_format
 
 from update_repo import (
-    ANDROID, BASE, RELEASES, REPOSITORY, ROOT, checksum_lines, load_schema,
-    obsolete_packages, packages, validate_build,
+    ANDROID, BASE, FORMATS, RELEASES, REPOSITORY, ROOT, STORE_TAG, check_package_paths,
+    checksum_lines, load_schema, packages, tracked_files, validate_build,
 )
+
+BRANCHES = ("master", "repo", "legacy")
 
 
 def require(condition, message):
@@ -149,7 +151,7 @@ def verify_packages(index, cache):
 
 def public_urls(index):
     urls = {index.iconUrl: Path("art/mangafire-web.png")}
-    for branch in ("master", "repo", "legacy"):
+    for branch in BRANCHES:
         raw = f"https://raw.githubusercontent.com/{REPOSITORY}/{branch}"
         urls[f"https://github.com/{REPOSITORY}/raw/{branch}/index.pb"] = Path("index.pb")
         for path in ("index.pb", "index.json", "index.min.json", "index.tachimanga.json", "repo.json"):
@@ -162,6 +164,63 @@ def public_urls(index):
                 urls[f"{raw}/{kind}/{name}"] = pkg.file(kind)
     urls[f"https://raw.githubusercontent.com/{REPOSITORY}/refs/heads/master/index.min.json"] = Path("index.min.json")
     return urls
+
+
+def github(path):
+    url = f"https://api.github.com/repos/{REPOSITORY}"
+    try:
+        with urllib.request.urlopen(f"{url}/{path}" if path else url, timeout=30) as response:
+            return json.load(response)
+    except OSError as exc:
+        raise ValueError(f"Could not read the public GitHub listing for {path or REPOSITORY} ({exc})") from exc
+
+
+def github_list(path):
+    page = 1
+    while True:
+        items = github(f"{path}?per_page=100&page={page}")
+        yield from items
+        if len(items) < 100:
+            return
+        page += 1
+
+
+def verify_inventory(catalog):
+    """Audit the public Code, Releases and Tags pages without changing GitHub."""
+    require(github("")["default_branch"] in BRANCHES, "GitHub opens a branch outside the public store")
+    revisions = set()
+    for branch in BRANCHES:
+        tree = github(f"git/trees/{branch}?recursive=1")
+        require(not tree["truncated"], f"Incomplete GitHub listing for {branch}")
+        revisions.add(tree["sha"])
+        paths = (item["path"] for item in tree["tree"] if item["type"] == "blob")
+        check_package_paths(paths, catalog, f"GitHub branch {branch}")
+    require(len(revisions) == 1, "The public store branches differ")
+
+    # A partial update still needs the old group for unchanged extensions.
+    # Report only fully superseded groups and the old per-extension tags.
+    active = {pkg.tag for pkg in catalog}
+    slugs = "|".join(re.escape(pkg.slug) for pkg in catalog)
+    legacy_tag = re.compile(rf"(?:(?:{slugs})-)?v1\.6\.\d+")
+    releases = {row["tag_name"]: row for row in github_list("releases")}
+    tags = {row["name"] for row in github_list("tags")}
+    for label, names in (("releases", releases.keys()), ("tags", tags)):
+        missing = active - names
+        require(not missing, f"Missing GitHub {label}: {sorted(missing)}")
+        obsolete = sorted(tag for tag in names - active if STORE_TAG.fullmatch(tag) or legacy_tag.fullmatch(tag))
+        require(not obsolete, f"Superseded GitHub {label}: {obsolete}")
+    for pkg in catalog:
+        assets = {item["name"]: item for item in releases[pkg.tag]["assets"] if item["state"] == "uploaded"}
+        require("SHA256SUMS.txt" in assets, f"Missing checksums on {pkg.tag}")
+        expected = {pkg.file(kind).name for kind in FORMATS}
+        extra = [name for name in assets.keys() - expected if name.startswith(f"tachiyomi-{pkg.language}.{pkg.slug}-v")
+                 and name.endswith((".apk", ".jar"))]
+        require(not extra, f"Multiple versions of {pkg.name} on {pkg.tag}: {extra}")
+        for kind in FORMATS:
+            name = pkg.file(kind).name
+            require(name in assets, f"Missing release asset {name}")
+            require(assets[name].get("digest") == f"sha256:{pkg.digests[kind]}", f"Wrong GitHub digest for {name}")
+    print(f"Verified {len(BRANCHES)} public branches. Active releases and tags: {', '.join(sorted(active))}.")
 
 
 def check_download(pair):
@@ -194,16 +253,12 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--assets", action="store_true", help="Check public release assets before pushing the indexes")
     mode.add_argument("--online", action="store_true", help="Check assets and all published branches")
+    mode.add_argument("--inventory", action="store_true",
+                      help="Run online checks and audit public files, releases and tags after cleanup")
     args = parser.parse_args()
     os.chdir(ROOT)
     if (ROOT / ".git").exists():
-        tracked = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")
-        catalog = packages()
-        stale = obsolete_packages(tracked, catalog)
-        require(not stale, f"{len(stale)} old package paths still tracked. Run tools/update_repo.py --stage.")
-        for pkg in catalog:
-            for kind in ("apk", "jar"):
-                require(pkg.file(kind).as_posix() in tracked, f"Missing from Git: {pkg.file(kind)}")
+        check_package_paths(tracked_files(), packages(), "Git index")
     schema = load_schema()
     index = verify_indexes(schema)
     if args.previous:
@@ -211,9 +266,9 @@ def main():
         verify_upgrade(schema.Index.FromString(gzip.decompress(old)), index, args.previous)
     downloads = verify_packages(index, args.cache)
     print(f"Verified both package formats for {len(index.extensionList.extensions)} extensions and all local indexes.")
-    if args.online:
+    if args.online or args.inventory:
         downloads.update(public_urls(index))
-    if args.online or args.assets:
+    if args.online or args.inventory or args.assets:
         failed = []
         with ThreadPoolExecutor(max_workers=5) as pool:
             checks = [pool.submit(check_download, item) for item in downloads.items()]
@@ -225,6 +280,8 @@ def main():
         if failed:
             raise SystemExit(f"{len(failed)} of {len(downloads)} public checks failed\n" + "\n".join(failed))
         print(f"Verified {len(downloads)} public downloads.")
+    if args.inventory:
+        verify_inventory(packages())
 
 
 if __name__ == "__main__":

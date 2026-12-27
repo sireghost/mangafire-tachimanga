@@ -13,7 +13,6 @@ import okhttp3.HttpUrl
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
-import org.json.JSONObject
 import java.time.Instant
 
 internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>, factory: SourceFactory) {
@@ -70,6 +69,7 @@ private class DistrictChecks(
         val releases = metadata()
         readerPages(releases)
         errors()
+        browserEditions()
     }
 
     private suspend fun covers() {
@@ -437,10 +437,85 @@ private class DistrictChecks(
         html = catalog
         check(source.getPopularManga(1).mangas.size == 2 && requests.size == refusedAt + 1)
         println("Passed MangaDistrict HTTP errors and Retry-After handling for queued migrations.")
+        println("Passed MangaDistrict page order, request headers, unsafe links and access notices.")
+    }
+
+    // Follow the same catalog through both signed extensions with direct HTTP disabled.
+    // A label is useful only if choosing it opens that edition's own reader.
+    private suspend fun browserEditions() = TestBrowser().use { browser ->
         TransportFixture.reply = { error("Unexpected network access after enabling WebView") }
         prefs.change("web_view", true)
-        reply(JSONObject("""{"items":[{"url":"/series/river/","title":"The River"}],"next":false}"""))
-        check(source.getPopularManga(1).mangas.single().url == path && WebView.visited.last() == "$home/series/?m_orderby=views")
-        println("Passed MangaDistrict page order, request headers, unsafe links, access notices and WebView fallback.")
+        browser.html = catalog
+        check(source.getPopularManga(1).mangas.map { it.url } == listOf("/series/other/", path))
+        check(browser.current.toString() == "$home/series/?m_orderby=views")
+        val editions = linkedMapOf(
+            path to ("The River" to "Unlabeled"),
+            "/series/river-fan/" to ("The River (Fan Edition)" to "Fan"),
+            "/series/river-official/" to ("The River (Official)" to "Official"),
+            "/series/river-extra/" to ("The River (Official Uncensored)" to "Official · Uncensored"),
+        )
+        val cards = editions.entries.joinToString("", "<html><body>", "</body></html>") { (url, entry) ->
+            "<div class='page-item-detail'><div class='post-title'><a href='$url'>${entry.first}</a></div></div>"
+        }
+        val chapter = "chapter-9-5/"
+        var changedAuthor = false
+        var slowList = false
+        val rendered = mutableSetOf<String>()
+        browser.route = { url, tick ->
+            val address = url.encodedPath
+            when {
+                tick == 0 && address == "/" -> cards
+                tick == 0 && address.endsWith(chapter) -> {
+                    check(url.queryParameter("style") == "list")
+                    reader.replace("/images/", "/images/${address.substringAfter("/series/")}")
+                }
+                address in editions && (tick == 0 || (slowList && tick == 3)) -> {
+                    if (tick == 3) rendered.add(address)
+                    val credit = if (changedAuthor && address == path) "Writer B" else "Writer A"
+                    val page = series.replace(path, address).replace("The River", editions.getValue(address).first)
+                        .replace("Writer A", credit)
+                    if (slowList && tick == 0) page.replace("data-cur=", "aria-busy='true' data-cur=")
+                        .replace("Example Scans", "Loading") else page
+                }
+                else -> null
+            }
+        }
+        if (strictMerge) prefs.change("merge_titles", true)
+        try {
+            suspend fun search() = source.getSearchManga(1, "The River (Official Uncensored)", source.getFilterList()).mangas
+            val results = search()
+            val title = results.first()
+            if (strictMerge) {
+                check(results.size == 1 && title.title == "The River" && title.url.startsWith("merged:"))
+            } else {
+                check(results.map { it.url }.toSet() == editions.keys && title.url == "/series/river-extra/")
+            }
+            browser.raw = true
+            slowList = true
+            val list = source.getMangaUpdate(title, emptyList(), true, true).chapters
+            val expected = if (strictMerge) editions else editions.filterKeys { it == title.url }
+            check(rendered == expected.keys && list.none { it.scanlator?.contains("Loading") == true })
+            check(list.size == expected.size * 4 && list.distinctBy { it.url }.size == list.size)
+            for ((url, entry) in expected) {
+                val release = list.single { it.url == url + chapter }
+                if (strictMerge) {
+                    check(release.scanlator == entry.second)
+                    check(list.single { it.url == url + "chapter-9-alt/" }.scanlator == "${entry.second} · Example Scans")
+                }
+                val pages = source.getPageList(release)
+                check(pages.size == 3 && pages.first().imageUrl ==
+                    "https://cdn.mangadistrict.com/images/${release.url.substringAfter("/series/")}first.jpg")
+            }
+            if (strictMerge) {
+                slowList = false
+                changedAuthor = true
+                rejects("credits") { source.getMangaUpdate(title, list, true, true) }
+                check(search().map { it.url }.toSet() == editions.keys)
+            }
+            check(browser.active == 0)
+            println("Passed ${source.name} WebView edition search, delayed chapters and per-edition reader URLs.")
+        } finally {
+            if (strictMerge) prefs.change("merge_titles", false)
+        }
     }
 }

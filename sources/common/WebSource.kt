@@ -31,6 +31,7 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
     override val lang = "en"
     override val supportsLatest = true
     private val saved by lazy { Options(id) }
+    private val releaseKeyCache = mutableMapOf<String, String>()
     private val browser: Browser get() = supplied ?: transport(this, saved)
     override val baseUrl: String get() = if (IS_COMIX) saved.home else ORIGINS.first()
     override fun getHomeUrl(): String = if (SERIES == "webtoon") "$baseUrl/home/" else baseUrl
@@ -46,11 +47,57 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
     private fun request(operation: String) = JSONObject().put("action", operation).put("fullCovers", saved.fullCovers)
         .apply { if (operation == "series" && saved.showAliases) put("showAliases", true) }
 
-    private fun mergeVariants(items: List<SManga>): List<SManga> {
+    private suspend fun mergeReleaseKeys(items: List<SManga>): Map<String, String> = coroutineScope {
+        items.map { item ->
+            async {
+                val cached = synchronized(releaseKeyCache) { releaseKeyCache[item.url] }
+                if (cached != null) return@async item.url to cached
+                val path = titlePath(item.url)
+                // Cache a successful empty result too. A failed request stays
+                // uncached so a later search can retry it.
+                val key = if (path == null) null else runCatching {
+                    browser.read(baseUrl + path, request("series"))
+                        .getJSONObject("info").optString("releaseKey").trim()
+                }.getOrNull()
+                if (key != null) synchronized(releaseKeyCache) { releaseKeyCache[item.url] = key }
+                item.url to key.orEmpty()
+            }
+        }.awaitAll().toMap()
+    }
+
+    private suspend fun mergeVariants(items: List<SManga>): List<SManga> {
         if (!saved.mergeTitles || SERIES != "series") return items
-        val groups = linkedMapOf<String, MutableList<SManga>>()
-        items.forEach { item -> groups.getOrPut(variantKey(item.title)) { mutableListOf() }.add(item) }
-        return groups.values.flatMap { group ->
+        val titleKeys = items.associateWith { variantKey(it.title) }
+        val titleGroups = linkedMapOf<String, MutableList<SManga>>()
+        items.forEach { item -> titleGroups.getOrPut(titleKeys.getValue(item)) { mutableListOf() }.add(item) }
+        // Fetch one detail page per normalized title group. Fetching only
+        // singleton cards misses an alternate name that belongs to a group
+        // already represented by another card, while fetching every card is
+        // needlessly slow on a full catalog page.
+        val representatives = titleGroups.values.map { it.first() }
+        val releaseKeys = if (representatives.size > 1) mergeReleaseKeys(representatives) else emptyMap()
+        val releaseByTitle = titleGroups.mapValues { (_, group) -> releaseKeys[group.first().url].orEmpty() }
+        val groups = mutableListOf<MutableList<SManga>>()
+        for (item in items) {
+            val titleKey = titleKeys.getValue(item)
+            val releaseKey = releaseByTitle[titleKey].orEmpty()
+            val matching = groups.filter { group ->
+                group.any { other ->
+                    titleKeys.getValue(other) == titleKey ||
+                        releaseKey.isNotBlank() && releaseByTitle[titleKeys.getValue(other)] == releaseKey
+                }
+            }
+            if (matching.isEmpty()) groups.add(mutableListOf(item))
+            else {
+                val target = matching.first()
+                target.add(item)
+                matching.drop(1).forEach { duplicate ->
+                    target.addAll(duplicate)
+                    groups.remove(duplicate)
+                }
+            }
+        }
+        return groups.flatMap { group ->
             if (group.size < 2) group else {
                 val mergedUrl = mergedTitleUrl(group.map { it.url }) ?: return@flatMap group
                 val title = group.map { normalizedTitle(it.title) }.minBy { it.length }
@@ -270,17 +317,25 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
         val pathsAndLabels = payloads.map { payload ->
             val info = payload.getJSONObject("info")
             val path = titlePath(info.getString("url")) ?: throw IOException("Invalid $name title address.")
-            path to (mergedEditionLabel(info.getString("title")) ?: pathEditionLabel(path))
+            Triple(path, info.getString("title"), mergedEditionLabel(info.getString("title")) ?: pathEditionLabel(path))
         }
         val fallbackEdition = when {
-            pathsAndLabels.any { it.second?.startsWith("Unofficial") == true || it.second?.contains("Uncensored") == true } -> "Official"
-            pathsAndLabels.any { it.second?.startsWith("Fan edition") == true } -> "Original"
+            pathsAndLabels.any { it.third?.startsWith("Unofficial") == true || it.third?.contains("Uncensored") == true } -> "Official"
+            pathsAndLabels.any { it.third?.startsWith("Fan edition") == true } -> "Original"
             else -> null
+        }
+        val labels = pathsAndLabels.mapIndexed { index, (_, _, explicit) ->
+            explicit ?: fallbackEdition ?: "Edition ${index + 1}"
+        }.let { values ->
+            val counts = values.groupingBy { it }.eachCount()
+            values.mapIndexed { index, value ->
+                if ((counts[value] ?: 0) > 1) "$value · Edition ${index + 1}" else value
+            }
         }
         val current = payloads.flatMapIndexed { index, payload ->
             val info = payload.getJSONObject("info")
             val path = titlePath(info.getString("url")) ?: throw IOException("Invalid $name title address.")
-            val edition = pathsAndLabels[index].second ?: fallbackEdition
+            val edition = labels[index]
             val dates = ChapterDates(now)
             val rows = ArrayList<SChapter>(chapterCount(payload))
             forEachChapter(payload) { urlValue, nameValue, dateValue, groupValue, officialValue ->

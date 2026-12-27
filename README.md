@@ -5,7 +5,7 @@ Install any of these four unofficial extensions from one store on iPhone or iPad
 | Extension and guide | Version | Language filter | Highlights |
 | --- | --- | --- | --- |
 | [Comix Web](sources/comixweb/README.md) | [1.6.4](https://github.com/sireghost/mangafire-tachimanga/releases/tag/comixweb-v1.6.4) | English | Three domains, genre and tag exclusions, release groups and optional merging |
-| [MangaDistrict Web](sources/mangadistrictweb/README.md) | [1.6.9](https://github.com/sireghost/mangafire-tachimanga/releases/tag/mangadistrictweb-v1.6.9) | English | Edition preferences, selectable merged editions, volume-qualified chapter links, direct loading and optional WebView |
+| [MangaDistrict Web](sources/mangadistrictweb/README.md) | [1.6.10](https://github.com/sireghost/mangafire-tachimanga/releases/tag/mangadistrictweb-v1.6.10) | English | Edition preferences, alternate-name merging, selectable merged editions, volume-qualified chapter links, direct loading and optional WebView |
 | [ToonGod Web](sources/toongodweb/README.md) | [1.6.4](https://github.com/sireghost/mangafire-tachimanga/releases/tag/toongodweb-v1.6.4) | English | Alias matching, genre combinations and full-size covers |
 | [MangaFire Web](#mangafire-web) | [1.6.12](https://github.com/sireghost/mangafire-tachimanga/releases/tag/v1.6.12) | Multi | Seven languages, merged editions and selectable scanlator labels |
 

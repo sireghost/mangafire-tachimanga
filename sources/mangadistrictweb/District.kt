@@ -131,6 +131,7 @@ private val CHAPTER_TIME = QueryParser.parse("time")
 private val CHAPTER_DATE_LINK = QueryParser.parse(".chapter-release-date a")
 private val CHAPTER_DATE_TEXT = QueryParser.parse(".chapter-release-date, time")
 private val CHAPTER_GROUP = QueryParser.parse(".chapter-scanlator, .mtp-ch-group, .chapter-translator")
+private val RELEASE_KEY = Regex("""\bwp-manga-release-([A-Za-z0-9_-]+)\b""")
 private val VOLUME_LIST = QueryParser.parse(".mtp-ch-list[data-count]")
 private val READER_ROOT = QueryParser.parse(".reading-content")
 private val OMIT_READER = QueryParser.parse("noscript, .ads, .ad, [hidden]")
@@ -198,10 +199,17 @@ private fun series(doc: Document, requestPath: String, fetchChapters: Boolean): 
         ?.joinToString("\n\n").orEmpty().ifBlank { summary?.text().orEmpty() }
     val cover = doc.selectFirst(META_COVER)?.absUrl("content")?.takeIf { imageUrl(it, false) != null }
         ?: doc.selectFirst(DETAIL_COVER).picture()
+    // MangaDistrict stores the shared release identifier on the main `.mtp`
+    // container. Some older layouts put it on the body instead, so inspect
+    // every class-bearing element rather than assuming a single location.
+    val releaseKey = doc.select("[class*=wp-manga-release-]").asSequence()
+        .mapNotNull { RELEASE_KEY.find(it.className())?.groupValues?.get(1) }
+        .firstOrNull().orEmpty()
     val info = JSONObject().put("url", path).put("title", title).put("cover", cover).put("description", description)
         .put("author", credits["author"].orEmpty()).put("artist", credits["artist"].orEmpty())
         .put("status", doc.value(".mtp-status").ifBlank { credits["status"].orEmpty() })
         .put("genres", doc.links(GENRES).ifBlank { credits["genre"].orEmpty() })
+        .put("releaseKey", releaseKey)
     val result = JSONObject().put("info", info)
     if (!fetchChapters) return result
     val list = doc.selectFirst(CHAPTER_LIST)

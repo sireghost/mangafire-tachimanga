@@ -1,5 +1,11 @@
 # Changelog
 
+## MangaDistrict Web 1.6.10
+
+- Label every merged title variant so Tachimanga always has a selector, including pages without explicit official or uncensored tags.
+- Match alternate title names that share MangaDistrict’s release identifier.
+- Keep distinct chapter links available under each edition label.
+
 ## MangaDistrict Web 1.6.9
 
 - Support MangaDistrict chapter links that include a volume segment, such as `v1/chapter-10_1`, so uncensored and quality-variant titles load instead of reporting an incomplete chapter list.

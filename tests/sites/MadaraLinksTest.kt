@@ -42,5 +42,25 @@ internal suspend fun checkMadaraLinks(
     }
     rejects("Release year") { source.getSearchManga(1, "$home/?s=River&release=invalid", FilterList()) }
     check(count() == before)
+    testSearchContinuations(source)
     println("Passed pasted catalog searches, filters, page selection, ratings and unrelated link rejection.")
+}
+
+private fun testSearchContinuations(source: HttpSource) {
+    val type = requireNotNull(source.javaClass.classLoader).loadClass(source.javaClass.packageName + ".SearchContinuations")
+    var time = 0L
+    val clock = { time }
+    val session = type.getConstructor(Function0::class.java).newInstance(clock)
+    val remember = type.getMethod("remember", String::class.java)
+    val use = type.getMethod("useRetry", String::class.java, Int::class.javaPrimitiveType)
+    fun more(name: String, page: Int = 2) = use.invoke(session, name, page) as Boolean
+    repeat(9) { remember.invoke(session, "q$it") }
+    check(!more("q0") && more("q1"))
+    check(!more("q1", 1) && !more("q1"))
+    time += 240_000_000_000L
+    check(more("q2"))
+    time += 60_000_000_000L
+    check(!more("q3") && more("q2", 3))
+    time += 300_000_000_000L
+    check(!more("q2", 4))
 }

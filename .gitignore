@@ -10,3 +10,14 @@ __pycache__/
 .transfer-python/
 .gh/
 .index-python/
+
+# Local builds and old copies stay on the developer's machine. The store
+# publisher stages only the current signed files in apk/ and jar/.
+/dist/
+/*.apk
+/*.jar
+/apk/*.apk
+/jar/*.jar
+/.tmp-*/
+/META-INF/
+/probe*.kt

@@ -1,0 +1,32 @@
+{
+  "mangafireweb": {
+    "version": "1.6.15",
+    "tag": "store-2026.12.27",
+    "apk": "e560ba9d7e95691ed11f5d01937df93618cb61f873e2eac019b1e70f0eb55f5a",
+    "jar": "961b9e3a20de01be591fd8efce250678ab192b234f8bb5718c8f0a0424999211"
+  },
+  "comixweb": {
+    "version": "1.6.7",
+    "tag": "store-2026.12.27",
+    "apk": "481f0ab14a902801726e43bfdd1f6d0502afc66fd6c5979738d6ba03b0eec6e3",
+    "jar": "6c21910e42cc0be245986e94d4bdee2febd0298c41d606dcdb3b663a37d470c5"
+  },
+  "mangadistrictmergeweb": {
+    "version": "1.6.6",
+    "tag": "store-2026.12.27",
+    "apk": "fb5e87e72d6b08572be9461442e07eef74a76fdd3351b06db6165c2277c7c5ea",
+    "jar": "7bae04fa89adf90313a37bc4306f629bb6f1d0728fa6f8e0d619edef38a80fbf"
+  },
+  "mangadistrictweb": {
+    "version": "1.6.20",
+    "tag": "store-2026.12.27",
+    "apk": "bf32d59d4617f7ecea192b6c6cf7a6bb0dbfde89db27a36db8edbbde64b56692",
+    "jar": "114f7d80ea6d8441271b842bc494ac2b5f4f145f4053af69d382a76fceb0cabf"
+  },
+  "toongodweb": {
+    "version": "1.6.7",
+    "tag": "store-2026.12.27",
+    "apk": "2435415fd29168cdbb5f21735e53b862ae105e9bdf9b3c8e759beef49d635871",
+    "jar": "6cc4c742e6d97e9b1ea8fd4528b8f68b9c7ff452837727b46eb10e84f740562d"
+  }
+}

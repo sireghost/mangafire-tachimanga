@@ -122,7 +122,8 @@ private fun String.plainSlug(start: Int): Boolean {
 private val srcsetEntry = Regex("""(?:^|,\s*)(\S+)\s+(\d+(?:\.\d+)?)[wx]\s*(?=,|$)""")
 private val SRCSETS = arrayOf("data-srcset", "srcset")
 private val ORIGINALS = arrayOf("data-mature-static", "data-original", "data-original-src")
-private val DIRECT = arrayOf("data-src", "data-lazy-src", "data-original", "data-original-src", "data-mature-static", "data-default-src", "src")
+private val DIRECT = arrayOf("data-src", "data-lazy-src", "data-original", "data-original-src", "data-mature-static", "data-default-src")
+private val pictureTypes = setOf("image/webp", "image/png", "image/jpeg", "image/jpg", "image/gif", "image/avif")
 private val SMALL = arrayOf("data-default-src", "data-src", "data-lazy-src", "src", "data-original", "data-original-src", "data-mature-static")
 
 private fun Element.asset(value: String): String? {
@@ -132,31 +133,51 @@ private fun Element.asset(value: String): String? {
     return imageUrl(link, true)
 }
 
-private fun Element.sizedImage(largest: Boolean): String? {
-    var best: String? = null
-    var size = 0.0
+private fun Element.srcset(largest: Boolean): String? {
     for (field in SRCSETS) {
         val entries = attr(field).trim()
         if (entries.isEmpty()) continue
+        var best: String? = null
+        var size = 0.0
         for (match in srcsetEntry.findAll(entries)) {
             val width = match.groupValues[2].toDoubleOrNull() ?: continue
             if (width <= 0 || best != null && (if (largest) width <= size else width >= size)) continue
             best = asset(match.groupValues[1]) ?: continue
             size = width
         }
+        if (best != null) return best
+        if (entries.none { it.isWhitespace() || it == ',' }) asset(entries)?.let { return it }
     }
-    return best
+    return null
 }
 
-// Use the original when explicitly supplied. Resolve srcset only when it
-// could improve a cover or when a reader page has no direct image URL.
+// Without a viewport, only unconditional picture sources are reliable.
+private fun Element.sizedImage(largest: Boolean): String? {
+    val picture = parent()
+    if (picture?.normalName() == "picture") {
+        for (child in picture.children()) {
+            if (child === this) break
+            if (child.normalName() != "source") continue
+            val type = child.attr("type").trim().lowercase()
+            val media = child.attr("media").trim().lowercase()
+            if (type.isNotEmpty() && type !in pictureTypes) continue
+            if (media.isNotEmpty() && media != "all" && media != "screen") continue
+            child.srcset(largest)?.let { return it }
+        }
+    }
+    return srcset(largest)
+}
+
+// Keep explicit originals. A plain src may be the fallback preview used by
+// browsers that cannot display the higher-resolution source.
 private fun Element.picture(fullCover: Boolean? = null): String? {
     if (fullCover == true) {
         for (field in ORIGINALS) asset(attr(field))?.let { return it }
         sizedImage(true)?.let { return it }
     }
     for (field in if (fullCover == false) SMALL else DIRECT) asset(attr(field))?.let { return it }
-    return if (fullCover == true) null else sizedImage(fullCover != false)
+    if (fullCover != true) sizedImage(fullCover != false)?.let { return it }
+    return asset(attr("src"))
 }
 
 private val NON_LETTER = Regex("[^a-z]")
@@ -164,6 +185,8 @@ private val TITLE_LINK = QueryParser.parse(".post-title a[href]")
 private val PHOTO = QueryParser.parse(".item-thumb img, .tab-thumb img")
 private val CARD_ROWS = QueryParser.parse(".page-item-detail, .c-tabs-item__content")
 private val PAGINATION = QueryParser.parse(".wp-pagenavi a[href], .pagination a[href], .nav-links a[href]")
+private val PAGER = QueryParser.parse(".wp-pagenavi, .pagination, .nav-links")
+private val ACTIVE_PAGE = QueryParser.parse(".current, [aria-current=page]")
 private val MAIN_CONTENT = QueryParser.parse(".c-page-content, .c-tabs, .site-content, main")
 private val NO_RESULTS = QueryParser.parse(".no-results, .no-result, .no-posts, .not-found")
 private val ACCESS_NOTICE = QueryParser.parse("#challenge-running, #challenge-stage, form.post-password-form, .chapter-protected, .chapter-login-required")
@@ -217,6 +240,9 @@ internal fun parseDistrict(document: Document, requestPath: String, options: JSO
 
 private val noMatches = Regex("""(?i)\b(?:no (?:posts?|results?|mangas?|titles?|comics?|matches|series) (?:were |was )?(?:found|available)|nothing found|did not match|couldn.t find|no matches)\b""")
 private fun catalog(doc: Document, page: Int, fullCovers: Boolean): JSONObject {
+    val actual = doc.selectFirst(PAGER)?.value(ACTIVE_PAGE)?.toIntOrNull()
+    if (actual != null && actual > 0 && actual != page)
+        throw IOException("MangaDistrict returned page $actual instead of page $page. Refresh the catalog and try again.")
     val items = linkedMapOf<String, JSONObject>()
     for (row in doc.select(CARD_ROWS)) {
         val link = row.selectFirst(TITLE_LINK) ?: row.selectFirst(".item-thumb a[href], .tab-thumb a[href]") ?: continue

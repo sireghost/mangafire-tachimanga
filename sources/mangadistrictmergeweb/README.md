@@ -8,6 +8,8 @@ In **Browse → Extensions**, enable **English** and allow mixed-content sources
 
 Search by name to find editions. Paste a filtered search or archive link to reuse the site’s genre, status, creator, year, sort and rating selections. Tachimanga starts on the first page. A link without an explicit rating uses the saved default. A direct series or chapter link opens the individual listing.
 
+If the first search is empty and a retry finds several pages, the extension uses that search and its filters when you scroll. A new search starts again with your chosen rating.
+
 ## What is merged
 
 The source checks candidates together on the same results page. It combines them only when all the following checks pass.
@@ -50,7 +52,7 @@ In direct loading mode, the extension can reuse the complete chapter lists it ju
 | Merge exact title editions | On | Turns the strict title, author and artist merge on or off. Refresh a search or title after changing it. |
 | Include alternative titles | Off | Shows other names below the synopsis after a details refresh. It has no effect on which editions are grouped. |
 | Show edition labels | On | Applies edition labels to ungrouped chapters on a single series page. |
-| Full-size covers | On | Uses MangaDistrict’s complete cover image where available. |
+| Full-size covers | On | Checks the available image sizes in direct mode and WebView and prefers the original cover. |
 | Use WebView | Off | Uses the rendered website if direct HTML loading fails. |
 
 ## Updates

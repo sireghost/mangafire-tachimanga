@@ -12,6 +12,16 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Set-StrictMode -Version Latest
 $Cache = [System.IO.Path]::GetFullPath($Cache)
+
+# Prefer the published package. An unlisted development version may only
+# have local build outputs until the store indexes are generated.
+function Get-ExtensionPackagePath([string] $Name) {
+    $kind = [System.IO.Path]::GetExtension($Name).TrimStart('.')
+    $file = Join-Path $PSScriptRoot "$kind\$Name"
+    if (Test-Path -LiteralPath $file -PathType Leaf) { return $file }
+    return Join-Path $PSScriptRoot "dist\$Name"
+}
+
 Push-Location -LiteralPath $PSScriptRoot
 try {
     $catalog = Get-Content -Raw 'sources\catalog.json' | ConvertFrom-Json -AsHashtable
@@ -19,7 +29,7 @@ try {
     $sites = @($catalog.Keys | Where-Object { $Source -contains 'all' -or $Source -contains $_ })
     [xml] $manifest = Get-Content -Raw 'AndroidManifest.xml'
     $version = $manifest.manifest.GetAttribute('versionName', 'http://schemas.android.com/apk/res/android')
-    $jar = Join-Path $PSScriptRoot "dist\tachiyomi-all.mangafireweb-v$version.jar"
+    $jar = Get-ExtensionPackagePath "tachiyomi-all.mangafireweb-v$version.jar"
     $metadata = Join-Path $PSScriptRoot "build\test-metadata\$version"
     if ($original -and -not (Test-Path -LiteralPath $jar)) {
         & "$PSScriptRoot\build.ps1" -Cache $Cache
@@ -36,7 +46,9 @@ try {
     $run = Join-Path $PSScriptRoot 'build\tests'
     $hostDir = Join-Path $Cache 'host'
     New-Item -ItemType Directory -Force -Path $run, $hostDir | Out-Null
+    $baselineName = 'tachiyomi-all.mangafireweb-v1.6.8.jar'
     $files = foreach ($record in (Get-Content 'tools\host-tests.json' -Raw | ConvertFrom-Json)) {
+        if ($record.name -eq $baselineName -and -not $original) { continue }
         $target = Join-Path $hostDir $record.name
         if (-not (Test-Path -LiteralPath $target)) {
             curl.exe --fail --location --silent --show-error --retry 2 --max-time 60 --output $target $record.url
@@ -61,13 +73,15 @@ try {
     if ($original) {
         Write-Host "Checking the JavaScript embedded in $jar"
         & $java '-Dfile.encoding=UTF-8' -cp "$jar;$kotlin\lib\kotlin-stdlib.jar;$Cache\json.jar" tests\ExportProbe.java
-        $baseline = Join-Path $PSScriptRoot 'dist\tachiyomi-all.mangafireweb-v1.6.8.jar'
+        $baseline = Join-Path $hostDir $baselineName
         & $java '-Dfile.encoding=UTF-8' -cp "$baseline;$kotlin\lib\kotlin-stdlib.jar;$Cache\json.jar" tests\ExportProbe.java baseline-1.6.8
         $packages += $jar
+        $packages += Get-ExtensionPackagePath "tachiyomi-all.mangafireweb-v$version.apk"
     }
     foreach ($slug in $sites) {
-        $base = "dist\tachiyomi-en.$slug-v$($catalog[$slug].version)"
-        $packages += "$base.jar", "$base.apk"
+        $base = "tachiyomi-en.$slug-v$($catalog[$slug].version)"
+        $packages += Get-ExtensionPackagePath "$base.jar"
+        $packages += Get-ExtensionPackagePath "$base.apk"
     }
     & $java '-Dfile.encoding=UTF-8' -cp "$Cache\apk-parser.jar" tests\CheckPackage.java @packages
     $dom = Get-Content -Raw 'tools\dom-test.json' | ConvertFrom-Json
@@ -112,7 +126,7 @@ try {
             & $java -Xmx96m '-Dfile.encoding=UTF-8' -cp "$loadRuntimes;$jar" test.load.WorkloadKt mangafireweb $LoadCycles
         }
         foreach ($slug in $sites) {
-            $release = Join-Path $PSScriptRoot "dist\tachiyomi-en.$slug-v$($catalog[$slug].version).jar"
+            $release = Get-ExtensionPackagePath "tachiyomi-en.$slug-v$($catalog[$slug].version).jar"
             & $java -Xmx96m '-Dfile.encoding=UTF-8' -cp "$loadRuntimes;$release" test.load.WorkloadKt $slug $LoadCycles
         }
     }
@@ -120,15 +134,22 @@ try {
         # Use the old commit's exact packages. Refuse an edited or unrelated
         # local JAR before executing it in the compatibility test.
         $previous = git rev-parse --verify --end-of-options "$UpgradeFrom^{commit}"
-        $oldIndex = Join-Path $run 'previous-index.json'
+        $archiveDir = Join-Path $run 'previous'
+        New-Item -ItemType Directory -Force -Path $archiveDir | Out-Null
+        $oldIndex = Join-Path $archiveDir 'index.min.json'
+        $oldPaths = git ls-tree -r --name-only $previous -- jar dist
         git show "${previous}:index.min.json" | Set-Content -LiteralPath $oldIndex -Encoding utf8
         foreach ($entry in (Get-Content -Raw -LiteralPath $oldIndex | ConvertFrom-Json)) {
             if ($entry.apk -cnotmatch '^tachiyomi-(all|en)\.[a-z]+-v1\.6\.\d+\.apk$') {
                 throw 'Unrecognized package name in the previous index.'
             }
-            $path = 'dist/' + [System.IO.Path]::ChangeExtension($entry.apk, 'jar')
+            $name = [System.IO.Path]::ChangeExtension($entry.apk, 'jar')
+            $path = if ($oldPaths -ccontains "jar/$name") { "jar/$name" } else { "dist/$name" }
             $stored = git rev-parse --verify "${previous}:$path"
-            if ((git hash-object --no-filters -- $path) -ne $stored) {
+            $local = Join-Path $archiveDir $name
+            # PowerShell 7.4+ preserves native binary output on redirection.
+            git cat-file blob $stored > $local
+            if ((git hash-object --no-filters -- $local) -ne $stored) {
                 throw "The archived JAR at $path differs from the previous release."
             }
         }

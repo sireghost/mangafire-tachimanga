@@ -33,7 +33,15 @@ internal suspend fun toonGod(source: HttpSource, prefs: Map<String, Preference>,
         check(archive.hasNextPage && archive.mangas.map { it.url } == listOf(title, "/webtoon/second-abbaac/"))
         check(archive.mangas.first().thumbnail_url == cover)
         browser.raw = true
-        source.getLatestUpdates(2)
+        val archiveHtml = browser.html
+        browser.route = { _, tick -> when (tick) {
+            0 -> archiveHtml
+            3 -> archiveHtml.replace("aria-current=\"page\">1", "aria-current=\"page\">2")
+                .replace(">Second<", ">The next title<")
+            else -> null
+        } }
+        check(source.getLatestUpdates(2).mangas.last().title == "The next title")
+        browser.route = { _, tick -> if (tick == 0) browser.html else null }
         check(browser.current.toString() == "$home/webtoons/page/2/?m_orderby=modified")
 
         browser.html = fixture("toongod", "search")
@@ -110,6 +118,21 @@ internal suspend fun toonGod(source: HttpSource, prefs: Map<String, Preference>,
         populated.select("Content rating", "Exclude 18+")
         check(source.getSearchManga(1, "Missing", populated).mangas.isEmpty())
         check(browser.current.queryParameter("adult") == "0" && WebView.visited.size == beforeFallback + 5)
+        browser.route = { url, tick ->
+            if (tick != 0) null
+            else if (url.queryParameter("adult") == "1") {
+                if (url.encodedPath == "/page/2/") standard else archiveHtml
+            } else noMatches
+        }
+        val search = source.getFilterList()
+        search.choose("Genres", "Adventure")
+        check(source.getSearchManga(1, "Winter", search).hasNextPage)
+        check(source.getSearchManga(2, "Winter", search).mangas.size == 2)
+        check(browser.current.queryParameter("adult") == "1" && browser.current.queryParameter("genre[]") == "adventure")
+        check(WebView.visited.size == beforeFallback + 8)
+        search.select("Content rating", "Exclude 18+")
+        check(source.getSearchManga(2, "Winter", search).mangas.isEmpty())
+        check(browser.current.queryParameter("adult") == "0")
         browser.route = originalRoute
         println("Passed ToonGod navigation, multi-genre filters, alias search, persistent ratings and cover sizes.")
 

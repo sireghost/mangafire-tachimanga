@@ -12,13 +12,13 @@
         "name": "MangaFire Web",
         "packageName": "eu.kanade.tachiyomi.extension.all.mangafireweb",
         "resources": {
-          "apkUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/v1.6.14/tachiyomi-all.mangafireweb-v1.6.14.apk",
+          "apkUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/store-2026.12.27/tachiyomi-all.mangafireweb-v1.6.15.apk",
           "iconUrl": "https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/master/art/mangafire-web.png",
-          "jarUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/v1.6.14/tachiyomi-all.mangafireweb-v1.6.14.jar"
+          "jarUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/store-2026.12.27/tachiyomi-all.mangafireweb-v1.6.15.jar"
         },
         "extensionLib": "1.6",
-        "versionCode": "106014",
-        "versionName": "1.6.14",
+        "versionCode": "106015",
+        "versionName": "1.6.15",
         "contentWarning": "CONTENT_WARNING_MIXED",
         "sources": [
           {
@@ -69,13 +69,13 @@
         "name": "Comix Web",
         "packageName": "eu.kanade.tachiyomi.extension.en.comixweb",
         "resources": {
-          "apkUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/comixweb-v1.6.6/tachiyomi-en.comixweb-v1.6.6.apk",
+          "apkUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/store-2026.12.27/tachiyomi-en.comixweb-v1.6.7.apk",
           "iconUrl": "https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/master/art/comix-web.png",
-          "jarUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/comixweb-v1.6.6/tachiyomi-en.comixweb-v1.6.6.jar"
+          "jarUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/store-2026.12.27/tachiyomi-en.comixweb-v1.6.7.jar"
         },
         "extensionLib": "1.6",
-        "versionCode": "106006",
-        "versionName": "1.6.6",
+        "versionCode": "106007",
+        "versionName": "1.6.7",
         "contentWarning": "CONTENT_WARNING_MIXED",
         "sources": [
           {
@@ -90,13 +90,13 @@
         "name": "MangaDistrict Merge",
         "packageName": "eu.kanade.tachiyomi.extension.en.mangadistrictmergeweb",
         "resources": {
-          "apkUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/mangadistrictmergeweb-v1.6.5/tachiyomi-en.mangadistrictmergeweb-v1.6.5.apk",
+          "apkUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/store-2026.12.27/tachiyomi-en.mangadistrictmergeweb-v1.6.6.apk",
           "iconUrl": "https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/master/art/mangadistrictmerge-web.png",
-          "jarUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/mangadistrictmergeweb-v1.6.5/tachiyomi-en.mangadistrictmergeweb-v1.6.5.jar"
+          "jarUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/store-2026.12.27/tachiyomi-en.mangadistrictmergeweb-v1.6.6.jar"
         },
         "extensionLib": "1.6",
-        "versionCode": "106005",
-        "versionName": "1.6.5",
+        "versionCode": "106006",
+        "versionName": "1.6.6",
         "contentWarning": "CONTENT_WARNING_MIXED",
         "sources": [
           {
@@ -111,13 +111,13 @@
         "name": "MangaDistrict Web",
         "packageName": "eu.kanade.tachiyomi.extension.en.mangadistrictweb",
         "resources": {
-          "apkUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/mangadistrictweb-v1.6.19/tachiyomi-en.mangadistrictweb-v1.6.19.apk",
+          "apkUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/store-2026.12.27/tachiyomi-en.mangadistrictweb-v1.6.20.apk",
           "iconUrl": "https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/master/art/mangadistrict-web.png",
-          "jarUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/mangadistrictweb-v1.6.19/tachiyomi-en.mangadistrictweb-v1.6.19.jar"
+          "jarUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/store-2026.12.27/tachiyomi-en.mangadistrictweb-v1.6.20.jar"
         },
         "extensionLib": "1.6",
-        "versionCode": "106019",
-        "versionName": "1.6.19",
+        "versionCode": "106020",
+        "versionName": "1.6.20",
         "contentWarning": "CONTENT_WARNING_MIXED",
         "sources": [
           {
@@ -132,13 +132,13 @@
         "name": "ToonGod Web",
         "packageName": "eu.kanade.tachiyomi.extension.en.toongodweb",
         "resources": {
-          "apkUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/toongodweb-v1.6.6/tachiyomi-en.toongodweb-v1.6.6.apk",
+          "apkUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/store-2026.12.27/tachiyomi-en.toongodweb-v1.6.7.apk",
           "iconUrl": "https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/master/art/toongod-web.png",
-          "jarUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/toongodweb-v1.6.6/tachiyomi-en.toongodweb-v1.6.6.jar"
+          "jarUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/store-2026.12.27/tachiyomi-en.toongodweb-v1.6.7.jar"
         },
         "extensionLib": "1.6",
-        "versionCode": "106006",
-        "versionName": "1.6.6",
+        "versionCode": "106007",
+        "versionName": "1.6.7",
         "contentWarning": "CONTENT_WARNING_MIXED",
         "sources": [
           {

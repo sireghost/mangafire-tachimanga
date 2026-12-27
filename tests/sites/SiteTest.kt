@@ -116,7 +116,8 @@ private suspend fun simulatedBrowser(source: HttpSource, slug: String) = corouti
 
 private suspend fun testSite(slug: String, spec: JSONObject, app: Application) {
     val pkg = "eu.kanade.tachiyomi.extension.en.$slug"
-    val jar = File("dist/tachiyomi-en.$slug-v${spec.getString("version")}.jar")
+    val name = "tachiyomi-en.$slug-v${spec.getString("version")}.jar"
+    val jar = File("jar", name).takeIf { it.isFile } ?: File("dist", name)
     val store = JSONArray(File("index.min.json").readText())
     val listing = (0 until store.length()).map { store.getJSONObject(it) }.single { it.getString("pkg") == pkg }
     check(listing.getString("lang") == "en" && listing.getString("version") == spec.getString("version"))
@@ -154,7 +155,8 @@ private suspend fun testSite(slug: String, spec: JSONObject, app: Application) {
         check(example.method == "GET" && example.url.toString() == imageUrl && example.headers == source.headers)
         val parser = Class.forName("$pkg.EmbeddedKt", true, loader).getField("PARSER").get(null) as String
         val window = if (slug == "comixweb") File("web/PageWindow.js").readText() + "\n" else ""
-        val expected = File("web/ReaderCore.js").readText() + "\n" + window + File("web/${spec.getString("parser")}.js").readText()
+        val expected = File("web/ResponsiveImages.js").readText() + "\n" + File("web/ReaderCore.js").readText() +
+            "\n" + window + File("web/${spec.getString("parser")}.js").readText()
         check(parser == expected) { "Rebuild $slug, the embedded parser is out of date." }
         File("build/tests/$slug-parser.js").writeText(parser)
         val screen = PreferenceScreen(app)

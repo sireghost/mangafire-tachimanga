@@ -94,15 +94,19 @@ function makeSiteReader(options, dom) {
     let info, expected = 1, expectedTotal = null, lastFirst = '', stable = '', since = 0;
     const chapters = [], seen = new Set();
     let activeSort = null, originalGroup = '', pending = null, askedAt = null, changedAt = null;
+    let beforeGroup = null;
+    const releaseLinks = section => all('.mchap-list .mchap-row__primary', section)
+        .map(link => attr(link, 'href')).join('|');
     // A site preference may hide all other releases. Only change the real
     // group menu, then restore the original selection before returning.
     function chooseGroup(section, target, restoring) {
-        const trigger = one('.mpage__group button[aria-expanded]', section);
-        if (!trigger || !enabled(trigger)) return false;
-        if (text(trigger) === target) return true;
         const now = Date.now();
         if (askedAt === null) askedAt = now;
         if (now - askedAt > 1800) return false;
+        const trigger = section && one('.mpage__group button[aria-expanded]', section);
+        if (!trigger) return restoring ? null : false;
+        if (text(trigger) === target) return true;
+        if (!enabled(trigger)) return null;
         if (attr(trigger, 'aria-expanded') !== 'true') {
             if (changedAt !== null && now - changedAt < 350) return null;
             trigger.click();
@@ -112,8 +116,11 @@ function makeSiteReader(options, dom) {
         const items = all('.mpage__group button[role="menuitemradio"]', section);
         if (!items.length) return null;
         const item = items.find(el => text(el) === target && enabled(el));
-        if (!item) return false;
-        if (!restoring) originalGroup = text(trigger);
+        if (!item) return null;
+        if (!restoring) {
+            if (!originalGroup) originalGroup = text(trigger);
+            beforeGroup = releaseLinks(section);
+        }
         item.click();
         changedAt = now;
         return null;
@@ -126,7 +133,7 @@ function makeSiteReader(options, dom) {
             askedAt = changedAt = null;
         }
         const section = one('.mpage__chapters');
-        if (section && chooseGroup(section, originalGroup, true) === null) return wait('restoring group', 90);
+        if (chooseGroup(section, originalGroup, true) === null) return wait('restoring group', 90);
         originalGroup = '';
         return pending;
     }
@@ -148,14 +155,26 @@ function makeSiteReader(options, dom) {
         if (!options.chapters) return done({info});
         const section = one('.mpage__chapters');
         const progress = 'chapter page ' + expected;
-        if (loading(section, '.mchap-loading')) return wait(progress);
+        if (loading(section, '.mchap-loading')) {
+            if (section) beforeGroup = null;
+            return wait(progress);
+        }
         const group = txt('.mpage__group button', section);
         if (group && !/^all groups$/i.test(group)) {
             if (chapters.length || chooseGroup(section, 'All groups', false) === false)
                 return error('Select All groups in the Comix chapter list and retry.');
             return wait('chapter groups', 90);
         }
-        if (originalGroup && changedAt !== null && Date.now() - changedAt < 350) return wait('chapter groups', 90);
+        if (originalGroup && !group) {
+            if (Date.now() - changedAt < 1800) return wait('chapter groups', 90);
+            return error('Could not confirm the Comix group selection. Refresh the list and try again.');
+        }
+        if (beforeGroup !== null) {
+            // Some pages update the trigger first and render the releases later.
+            if (Date.now() - changedAt < 900 && beforeGroup === releaseLinks(section))
+                return wait('chapter groups', 90);
+            beforeGroup = null;
+        }
         if (one('.mchap-search input', section)?.value?.trim())
             return error('Clear the chapter search on Comix and try again.');
         const sort = attr(one('.mchap-toolbar__sort button[aria-pressed="true"]', section), 'title');
@@ -238,7 +257,7 @@ function makeSiteReader(options, dom) {
     }
 
     const pages = makePageWindow(wait, done);
-    let pageCount = 0, pendingCount = 0, countSince = 0;
+    let pageCount = 0, pendingCount = 0, countSince = 0, verifiedControls = false;
     const pageNumber = el => Number((attr(el, 'aria-label').match(/^Go to page (\d+)$/i) || [])[1]);
     function reader() {
         const root = one('.rpage');
@@ -256,7 +275,18 @@ function makeSiteReader(options, dom) {
         };
         if (!total) return wait('page count');
         if (total > 5000) return error('The chapter is too long to open.');
-        if (strip && holders.length !== total) return wait('complete page list');
+        // A virtual strip can mount just a few page holders. Trust its
+        // progress bar only after seeing every number from 1 to the total.
+        if (strip && holders.length > total) return wait('complete page list');
+        if (controls.length && !verifiedControls) {
+            const numbers = new Set();
+            for (const control of controls) {
+                const n = pageNumber(control);
+                if (!(n >= 1 && n <= total) || numbers.has(n)) return wait('page count');
+                numbers.add(n);
+            }
+            verifiedControls = true;
+        }
         // The progress bar can mount after the first few preview images.
         // Only use a control-free strip once its size has settled.
         if (!controls.length) {
@@ -284,8 +314,14 @@ function makeSiteReader(options, dom) {
         }
         return pages.advance(total, () => pageNumber(one('.rpage-progress__seg.is-active', root)), n => {
             const control = button(n);
-            if (control) control.click();
-            else one('.rpage-page[data-page="' + n + '"]', main)?.scrollIntoView?.({block: 'center'});
+            if (control) {
+                if (!enabled(control)) return false;
+                control.click();
+            } else {
+                const slot = one('.rpage-page[data-page="' + n + '"]', main);
+                if (!slot?.scrollIntoView) return false;
+                slot.scrollIntoView({block: 'center'});
+            }
         });
     }
 

@@ -51,7 +51,7 @@ function createWebReader(options) {
         return (options.fullCovers === false ? diff < 0 : diff > 0) ? candidate : current;
     };
     const direct = ['data-src', 'data-lazy-src', 'data-original', 'data-original-src', 'data-mature-static',
-        'data-default-src', 'src'];
+        'data-default-src'];
     const small = ['data-default-src', 'data-src', 'data-lazy-src', 'src', 'data-original',
         'data-original-src', 'data-mature-static'];
     const originals = ['data-mature-static', 'data-original', 'data-original-src'];
@@ -67,21 +67,10 @@ function createWebReader(options) {
             }
             return '';
         };
-        const sized = () => {
-            let best = '', size = 0;
-            for (const key of ['data-srcset', 'srcset']) {
-                // A comma can be part of a URL, including a crop query.
-                for (const match of attr(node, key).matchAll(/(?:^|,\s*)(\S+)\s+(\d+(?:\.\d+)?)[wx]\s*(?=,|$)/g)) {
-                    const width = Number(match[2]);
-                    if (!(width > 0) || (best && (fullCover === false ? width >= size : width <= size))) continue;
-                    const url = asset(match[1], cover);
-                    if (url) { best = url; size = width; }
-                }
-            }
-            return best;
-        };
-        if (fullCover) return first(originals) || sized() || first(direct) || poster(node.currentSrc);
-        return first(cover ? small : direct) || sized() || asset(node.currentSrc, cover);
+        const sized = () => responsiveImage(node, raw => asset(raw, cover), fullCover !== false)?.url;
+        if (fullCover) return first(originals) || sized() || first(direct) || poster(attr(node, 'src')) || poster(node.currentSrc);
+        if (cover) return first(small) || sized() || poster(node.currentSrc);
+        return first(direct) || sized() || asset(attr(node, 'src'), false) || asset(node.currentSrc, false);
     };
     const site = makeSiteReader(options, {one, all, text, txt, attr, unique, wait, done, error, path, image, poster, betterCover});
     const started = Date.now();

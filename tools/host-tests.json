@@ -1,5 +1,10 @@
 [
   {
+    "name": "tachiyomi-all.mangafireweb-v1.6.8.jar",
+    "url": "https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/fe731984e252804ae6a28186074894be1d56f45b/dist/tachiyomi-all.mangafireweb-v1.6.8.jar",
+    "sha256": "7050c5385a90f181299de68ca0486013287fb9517e3eb3fac02818ea8a6ef4b1"
+  },
+  {
     "name": "ConfigurableSource.kt",
     "url": "https://raw.githubusercontent.com/tachimanga/Tachidesk-Server/2e52214106ffab02d13ff61a620def78414a8a45/server/src/main/kotlin/eu/kanade/tachiyomi/source/ConfigurableSource.kt",
     "sha256": "aca5d467806f8e6ae6517437d7a14bcfeb406ce0c200762faa4bfb1a4c078e57"

@@ -54,7 +54,9 @@ private fun store(file: File): Map<String, Entry> {
         val row = rows.getJSONObject(i)
         val name = row.getString("apk")
         check(Regex("""tachiyomi-(all|en)\.[a-z]+-v1\.6\.\d+\.apk""").matches(name))
-        val jar = File("dist", name.removeSuffix(".apk") + ".jar")
+        val filename = name.removeSuffix(".apk") + ".jar"
+        val jar = if (file.parentFile != null) File(file.parentFile, filename)
+            else File("jar", filename).takeIf { it.isFile } ?: File("dist", filename)
         check(jar.isFile) { "Missing archived extension $jar" }
         Entry(row.getString("pkg"), jar, row.getInt("code"), row.getString("version"))
     }.associateBy { it.pkg }.also { check(it.isNotEmpty() && it.size == rows.length()) }
@@ -166,7 +168,12 @@ private suspend fun save(app: Application, source: HttpSource, slug: String, bro
     val title = browser.load(slug, source.lang)
     val prefs = source.preferences(app)
     // Select a non-default preference without hiding releases.
-    val setting = prefs.getValue(if (slug == "mangafireweb") "targeted_search" else "full_covers")
+    val setting = when {
+        slug == "mangafireweb" -> prefs.getValue("targeted_search")
+        "full_covers" in prefs -> prefs.getValue("full_covers")
+        // Earlier MangaDistrict releases predate the cover setting.
+        else -> prefs.getValue("rank")
+    }
     check(setting.callChangeListener(false))
     setting.saveNewValue(false)
     check(setting.currentValue == false)
@@ -184,7 +191,14 @@ private suspend fun save(app: Application, source: HttpSource, slug: String, bro
 private suspend fun verify(app: Application, source: HttpSource, entry: Entry, saved: Saved, browser: TestBrowser) {
     browser.load(entry.slug, source.lang)
     val prefs = source.preferences(app)
-    check(source.id == saved.id && saved.settings.all { (key, value) -> prefs.getValue(key).currentValue == value })
+    check(source.id == saved.id)
+    if (entry.slug == "mangadistrictweb") check("merge_titles" !in prefs)
+    for ((key, value) in saved.settings) {
+        // The ordinary source retired this one setting in 1.6.13. Its
+        // separate Merge sibling must never be enabled by an old switch.
+        if (entry.slug == "mangadistrictweb" && entry.code < 106013 && key == "merge_titles") continue
+        check(prefs.getValue(key).currentValue == value) { "Changed setting $key" }
+    }
     val data = source.getMangaUpdate(saved.manga, saved.chapters, true, true)
     check(data.manga.url == saved.manga.url && data.manga.title == saved.manga.title)
     check(source.getMangaUrl(data.manga) == saved.titleUrl)
@@ -231,7 +245,7 @@ fun main(args: Array<String>) = runBlocking {
                 browser.raw = true
                 val installed = next.open(loader).associateBy { it.lang }
                 for ((lang, book) in saved) withTimeout(12_000) {
-                    verify(app, installed.getValue(lang), next, book, browser)
+                    verify(app, installed.getValue(lang), old, book, browser)
                 }
             }
             tested++

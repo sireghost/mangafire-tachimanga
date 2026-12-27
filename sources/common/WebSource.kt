@@ -32,6 +32,7 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
     override val supportsLatest = true
     private val saved by lazy { Options(id) }
     private val reads = InFlightRequests()
+    private val continuedSearches = if (IS_COMIX) null else SearchContinuations()
     private val previews = if (MERGE_TITLES) EditionPreview() else null
     private val browser: Browser get() = supplied ?: transport(this, saved)
     override val baseUrl: String get() = if (IS_COMIX) saved.home else ORIGINS.first()
@@ -170,13 +171,20 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
         }
         val rank = saved.rank
         val term = if (rank) searchTitle(raw) else raw
-        val key = if (rank && page == 1 && term.isNotBlank() &&
-            filters.none { it.name == "Sort by" && it.state != 0 }) matchKey(term) else ""
+        val rankedSearch = rank && term.isNotBlank() && filters.none { it.name == "Sort by" && it.state != 0 }
+        val key = if (rankedSearch && page == 1) matchKey(term) else ""
         // Resolve the rating once. A populated All ratings filter must not
         // overwrite the explicit rating used for a migration retry.
         val rating = filters.filterIsInstance<Choice>()
             .firstOrNull { it.name == "Content rating" }?.value() ?: saved.rating
-        val results = browse(page, term, filters, rating = rating, queryKey = key)
+        // A successful retry can supply the entire first page. Continue that
+        // same search, including all filters, when Tachimanga requests more.
+        val first = if (continuedSearches != null && rankedSearch && rating == "all")
+            catalogUrl(baseUrl, 1, term, filters, rating) else null
+        if (first != null && continuedSearches?.useRetry(first, page) == true)
+            return browse(page, term, filters, rating = "1")
+        val results = browse(page, term, filters, linked = first?.takeIf { page == 1 },
+            rating = rating, queryKey = key)
         if (key.isEmpty()) return results
         val (primary, others) = results.mangas.partition { matchKey(it.title) == key }
         if (primary.isNotEmpty()) return MangasPage(rankEditions(primary, raw) + others, results.hasNextPage)
@@ -191,7 +199,10 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
         }
         val (exact, extra) = retry.mangas.partition { matchKey(it.title) == key }
         val ranked = rankEditions(exact, raw)
-        if (others.isEmpty()) return MangasPage(ranked + extra, retry.hasNextPage)
+        if (others.isEmpty()) {
+            if (first != null && retry.hasNextPage) continuedSearches?.remember(first)
+            return MangasPage(ranked + extra, retry.hasNextPage)
+        }
         // Only add exact candidates from the supplemental search. Later
         // pages still follow the original site's pagination and order.
         if (exact.isEmpty()) return results

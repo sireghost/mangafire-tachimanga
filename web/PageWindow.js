@@ -3,22 +3,35 @@
 function makePageWindow(wait, done) {
     'use strict';
     const images = new Map();
-    let first = 0, missing = 1, goal = 0, target = 0, ahead = null;
-    let attempts = 0, retryAt = 0;
+    let first = 1, missing = 1, goal = 0, target = 0;
+    let ahead = null, measuredAgain = false, observeUntil = 0;
+    const retryDelays = [500, 3000, 5000];
+    let attempts = 0, sent = 0, latency = 50;
+
     function advance(total, activePage, move) {
-        if (!first) {
+        if (!target) {
             const current = activePage();
-            first = Number.isInteger(current) && current > 0 && current <= total ? current : 1;
+            if (Number.isInteger(current) && current > 0 && current <= total) first = current;
         }
         while (missing <= total && images.has(missing)) missing++;
         if (missing > total) {
             if (target) move(first);
             return done({pages: Array.from({length: total}, (_, i) => images.get(i + 1))});
         }
-        // Measure the initial window around the active page, even if a saved
-        // chapter opened in the middle. At the left edge use the right side.
+
+        // A center image can arrive before its neighbors. Allow up to two
+        // short polls before switching to single-page steps.
+        const now = Date.now();
+        const progress = 'page ' + missing + ' of ' + total;
         const center = target || first;
+        const initial = !target && images.size <= 1;
+        const gap = target > missing && goal === missing && images.has(target);
+        if (initial || gap) {
+            if (!observeUntil) observeUntil = now + 150;
+            if (now < observeUntil) return wait(progress, 80);
+        }
         if (ahead === null && images.has(center)) {
+            // Measure the left side when resuming in the middle of a chapter.
             ahead = 0;
             while (ahead < 6) {
                 const offset = ahead + 1;
@@ -27,25 +40,41 @@ function makePageWindow(wait, done) {
             }
         }
         if (goal !== missing) {
+            if (attempts && images.has(target)) {
+                latency = Math.max(latency * 0.75, now - sent);
+                // A cold reader may initially provide just one image.
+                if (ahead === 0 && !measuredAgain && missing > target + 1) {
+                    ahead = Math.min(6, missing - target - 1);
+                    measuredAgain = true;
+                }
+            }
             goal = missing;
             attempts = 0;
-        } else if (target > missing && images.has(target)) {
-            // The window shrank, or the site mounts only forward neighbors.
-            // Go directly to the hole before collecting any more pages.
+        } else if (gap) {
             ahead = 0;
+            measuredAgain = true;
             attempts = 0;
         }
-        const now = Date.now();
-        const progress = 'page ' + missing + ' of ' + total;
-        if (attempts && now < retryAt) return wait(progress, attempts === 1 ? 65 : 125);
-        target = attempts ? missing : Math.min(missing + (ahead || 0), total);
-        while (target > missing && images.has(target)) target--;
-        move(target);
-        // Avoid continuously restarting a slow render by clicking the same
-        // button. New progress resets the delay immediately.
-        retryAt = now + Math.min(2000, 240 * 2 ** attempts);
+
+        // A repeated click can restart a slow page. Retry missed navigation
+        // at most three times, then leave the site's pending render undisturbed.
+        if (attempts) {
+            const elapsed = now - sent;
+            const retry = retryDelays[attempts - 1];
+            if (!retry || elapsed < Math.max(retry, 2 * latency) ||
+                (elapsed < 3500 && activePage() === target)) {
+                return wait(progress, elapsed < 210 ? 55 : elapsed < 700 ? 90 : 175);
+            }
+        }
+        let next = attempts ? missing : Math.min(missing + (ahead || 0), total);
+        while (next > missing && images.has(next)) next--;
+        // A disabled or unmounted button did not send a request.
+        if (move(next) === false) return wait(progress);
+        target = next;
+        observeUntil = 0;
+        sent = now;
         attempts++;
-        return wait(progress, 45);
+        return wait(progress, Math.max(35, Math.min(180, Math.round(latency * 0.75))));
     }
     return {images, advance};
 }

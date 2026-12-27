@@ -66,11 +66,12 @@ try {
         "$Cache\kotlinc\lib\kotlin-stdlib.jar"
     )
     $original = $Source -eq 'mangafireweb'
+    $parser = (Get-Content -Raw -Encoding utf8 -LiteralPath 'web\ResponsiveImages.js') + "`n"
     if ($original) {
         $namespace = 'eu.kanade.tachiyomi.extension.all.mangafireweb'
         [xml] $manifest = Get-Content -Raw -LiteralPath 'AndroidManifest.xml'
         $version = $manifest.manifest.GetAttribute('versionName', 'http://schemas.android.com/apk/res/android')
-        $parser = (Get-Content -Raw -Encoding utf8 -LiteralPath 'web\PageWindow.js') + "`n" +
+        $parser += (Get-Content -Raw -Encoding utf8 -LiteralPath 'web\PageWindow.js') + "`n" +
             (Get-Content -Raw -Encoding utf8 -LiteralPath 'web\MangaFire.js')
         $quoted = (ConvertTo-Json -Compress -InputObject $parser).Replace('$', '\$')
         Set-Content -LiteralPath "$work\Embedded.kt" -Encoding utf8 -Value @(
@@ -100,7 +101,7 @@ try {
         $xml = (Get-Content -Raw -LiteralPath 'sources\AndroidManifest.xml.in').Replace('__PACKAGE__', $namespace).
             Replace('__VERSION__', $version).Replace('__CODE__', "$code").Replace('__NAME__', $site.name)
         Set-Content -NoNewline -Encoding utf8 -LiteralPath "$work\AndroidManifest.xml" -Value $xml
-        $parser = (Get-Content -Raw -LiteralPath 'web\ReaderCore.js') + "`n"
+        $parser += (Get-Content -Raw -LiteralPath 'web\ReaderCore.js') + "`n"
         if ($site.parser -eq 'Comix') {
             $parser += (Get-Content -Raw -LiteralPath 'web\PageWindow.js') + "`n"
         }

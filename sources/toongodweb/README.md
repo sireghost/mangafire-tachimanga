@@ -12,13 +12,15 @@ Browse **Popular** and **Latest**, search by name, or paste a ToonGod series or 
 
 For [library migration](https://tachimanga.app/help/guides/source-migration.html), leave **All ratings** selected if you want to search the whole catalog. The source checks alternative names on the results page and can recognize a romanization paired with a Korean name. When the first page is empty, **Exact matches first** can try the other apostrophe style. With **All ratings**, a missing result can also trigger a targeted search for a mature listing. The website chooses which titles appear. If a title is missing, try another name or paste its ToonGod URL and verify the edition and chapters before confirming the match.
 
+When a mature listing retry supplies the whole first page, scrolling continues that search with your original filters. A fresh search starts again with your chosen rating.
+
 ## Source settings
 
 | Setting | Default | Effect |
 | --- | --- | --- |
 | Content rating | All ratings | Applies to Popular, Latest, search and migration. **Exclude 18+** and **Only 18+** use ToonGod’s classifications. A search filter overrides the default for that search. |
 | Exact matches first | On | Ignores common edition tags and puts matching titles and aliases first on the first results page. If a name containing an apostrophe gets no results, it tries the other apostrophe style once and keeps only exact matches. Explicit sorting keeps the site’s order. |
-| Full-size covers | On | Prefers the original cover where available. Switch off to request smaller versions. Existing cached covers may need a refresh. |
+| Full-size covers | On | Checks the sizes offered by the site and prefers the original cover. Switch off to request smaller versions. Existing cached covers may need a refresh. |
 | Include alternative titles | Off | Adds the names listed by ToonGod below the synopsis the next time you refresh a title. |
 
 ## Reading and updates

@@ -1,6 +1,15 @@
 # Changelog
 
-## Store update · 27 December 2026
+## Reader and cover update · 27 December 2026
+
+The same store URL now points to a single release for all five extensions. **Browse → Extensions → Update** still works for each extension individually.
+
+- **MangaFire Web 1.6.15** waits for slow pages, late language and chapter type menus, and the chapter list for the selected language. It looks for larger poster images when the site supplies several sizes.
+- **Comix Web 1.6.7** waits for the selected translation group to load, checks page numbers in partially loaded strips and gives slow pages time to appear before retrying.
+- **MangaDistrict Web 1.6.20 and MangaDistrict Merge 1.6.6** keep the working search and filters when you move to the next page after a retry. The two sources continue to handle editions separately. Both check for larger cover images in direct mode and WebView.
+- **ToonGod Web 1.6.7** continues successful search retries on later pages, checks for stale results and considers additional cover sizes.
+
+## Library and search update · 27 December 2026
 
 - Share identical requests while they are loading and keep separate results for each caller. Different filters and ratings stay independent.
 - Preserve known dates for releases that still display relative upload times. Keep all distinct chapter links by default.

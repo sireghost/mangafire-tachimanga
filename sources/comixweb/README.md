@@ -39,13 +39,13 @@ For example, to find manhwa about second chances, select **Manhwa** in Types, in
 
 A library refresh checks for new chapters. Extension updates are separate. A publication can be finished while some chapters are still missing on Comix. If the site shows an incomplete badge, the synopsis includes the available chapter count and the extension reports **Publishing finished**. Different translations can bring the number of releases above that count. A long series can take longer on first open because Comix shows 20 releases at a time. If a release moves into the newest pages from the saved list, the source can request a full list to avoid duplicates.
 
-The source tries to select **All groups** while collecting releases and restore the previous group afterwards. If a group menu cannot be read or a chapter search is active, clear that search and select **All groups** in WebView. A changed sort order or a missing range stops a partial list from overwriting saved progress.
+The source waits for the **All groups** selection and the corresponding chapters before collecting releases. It tries to restore the previous group afterwards. If a group menu cannot be read or a chapter search is active, clear that search and select **All groups** in WebView. A changed sort order or a missing range stops a partial list from overwriting saved progress.
 
 Fast refresh may miss a change confined to older pages until the next full scan. To check for such changes immediately, switch off **Fast chapter refresh**, refresh the series once, then switch it back on.
 
 When a title or release address changes, matching site IDs let the extension open the new link while keeping the saved address for reading progress.
 
-The source uses Tachimanga’s WebView for the catalog and reader. It follows the numbered controls to collect pages, including in single-page mode. Tachimanga receives the image links supplied by Comix. If a reader fails, reopen the chapter to request fresh links. If the site shows verification, open it in WebView and complete any required check. If a specific domain is unavailable, choose another in source settings.
+The source uses Tachimanga’s WebView for the catalog and reader. It follows numbered controls for both single pages and long strips, waits for slow images and checks that every numbered page is present. Tachimanga receives the image links supplied by Comix. If a reader fails, reopen the chapter to request fresh links. If the site shows verification, open it in WebView and complete any required check. If a specific domain is unavailable, choose another in source settings.
 
 ## Developer check
 

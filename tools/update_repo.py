@@ -1,6 +1,7 @@
 """Refresh both Tachimanga indexes and package paths after a signed build."""
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import date
 import gzip
 import hashlib
 import importlib.util
@@ -8,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import subprocess
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
@@ -22,6 +24,8 @@ REPOSITORY = "sireghost/mangafire-tachimanga"
 BASE = f"https://raw.githubusercontent.com/{REPOSITORY}/master"
 RELEASES = f"https://github.com/{REPOSITORY}/releases/download"
 ANDROID = "{http://schemas.android.com/apk/res/android}"
+RELEASE_RECORD = Path("sources/releases.json")
+FORMATS = ("apk", "jar")
 
 
 def load_schema():
@@ -64,6 +68,8 @@ class Package:
     version: str
     home: str
     ids: dict[str, str]
+    tag: str = ""
+    digests: dict[str, str] | None = None
 
     @property
     def language(self):
@@ -83,10 +89,14 @@ class Package:
     def stem(self):
         return f"tachiyomi-{self.language}.{self.slug}-v{self.version}"
 
-    @property
-    def tag(self):
-        prefix = "" if self.slug == MANGAFIRE else self.slug + "-"
-        return f"{prefix}v{self.version}"
+    def file(self, kind):
+        return Path(kind) / f"{self.stem}.{kind}"
+
+    def input_file(self, kind):
+        # A fresh checkout contains one signed copy of each file. Only new
+        # versions are read from the ignored local build directory.
+        path = self.file(kind)
+        return path if self.digests is not None else Path("dist") / path.name
 
     @property
     def checksums(self):
@@ -116,7 +126,7 @@ class Package:
         }
 
 
-def packages():
+def packages(release=None):
     original = ET.parse("AndroidManifest.xml").getroot()
     result = [Package(MANGAFIRE, "MangaFire Web", original.get(ANDROID + "versionName"),
                       "https://mangafire.to", MANGAFIRE_IDS)]
@@ -128,17 +138,61 @@ def packages():
     ids = [value for pkg in result for value in pkg.ids.values()]
     if len(set(ids)) != len(ids) or not all(str(int(i)) == i and 0 < int(i) < 2**63 for i in ids):
         raise ValueError("Invalid or duplicate source ID")
-    return result
+    records = json.loads(RELEASE_RECORD.read_bytes()) if RELEASE_RECORD.exists() else {}
+    return [assign_release(pkg, records.get(pkg.slug), release) for pkg in result]
+
+
+def check_tag(tag):
+    match = re.fullmatch(r"store-([0-9]{4})\.([0-9]{2})\.([0-9]{2})(?:-[1-9][0-9]*)?", tag)
+    if not match:
+        raise ValueError(f"Invalid store release tag: {tag}")
+    date(*map(int, match.groups()))
+
+
+def assign_release(pkg, record, release):
+    if record and record["version"] == pkg.version and release != record["tag"]:
+        tag = record["tag"]
+        digests = {kind: record[kind] for kind in FORMATS}
+    else:
+        tag = release or ""
+        digests = None
+    if tag:
+        check_tag(tag)
+    return replace(pkg, tag=tag, digests=digests)
+
+
+def release_group(catalog, tag):
+    """Allow iteration on an uncommitted group, never recycle a published tag."""
+    check_tag(tag)
+    group = [pkg for pkg in catalog if pkg.tag == tag and pkg.digests is None]
+    if not group:
+        raise ValueError("No version changes for this release")
+    if subprocess.check_output(["git", "tag", "--list", tag]).strip():
+        raise ValueError(f"Release tag {tag} already exists")
+    # A shallow checkout can lack the current release tag. Compare against
+    # the committed index as well as the working copy being regenerated.
+    current = json.loads(subprocess.check_output(["git", "show", "HEAD:index.min.json"]))
+    previous = {item["pkg"]: item["code"] for item in current}
+    for pkg in group:
+        if previous.get(pkg.package, 0) >= pkg.code:
+            raise ValueError(f"Increment the version before rebuilding {pkg.name}")
+    return group
 
 
 def validate_build(pkg):
-    checksums = pkg.checksums.read_text(encoding="ascii").splitlines()
-    for kind in ("apk", "jar"):
-        filename = f"{pkg.stem}.{kind}"
-        digest = hashlib.sha256((Path("dist") / filename).read_bytes()).hexdigest()
-        if f"{digest}  {filename}" not in checksums:
-            raise ValueError(f"Missing or incorrect SHA-256 for {filename}")
-    with zipfile.ZipFile(Path("dist") / (pkg.stem + ".jar")) as archive:
+    if not pkg.tag:
+        raise ValueError(f"New {pkg.name} version requires --release store-YYYY.MM.DD")
+    checksums = pkg.checksums.read_text(encoding="ascii").splitlines() if pkg.digests is None else []
+    for kind in FORMATS:
+        path = pkg.input_file(kind)
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if pkg.digests is None:
+            valid = f"{digest}  {path.name}" in checksums
+        else:
+            valid = digest == pkg.digests[kind]
+        if not valid:
+            raise ValueError(f"Missing or incorrect SHA-256 for {path.name}")
+    with zipfile.ZipFile(pkg.input_file("jar")) as archive:
         manifest = archive.read("AndroidManifest.xml")
     if manifest != pkg.manifest():
         raise ValueError(f"Rebuild {pkg.name} with the current XML manifest")
@@ -161,6 +215,7 @@ def render(schema, catalog):
     index.contact.website = repo["website"]
     legacy = []
     copies = {}
+    records = {}
     for pkg in catalog:
         validate_build(pkg)
         legacy.append(pkg.listing())
@@ -174,18 +229,48 @@ def render(schema, catalog):
         extension.resources.iconUrl = f"{BASE}/{pkg.icon.as_posix()}"
         for lang, source_id in pkg.ids.items():
             extension.sources.add(id=int(source_id), name=pkg.name, language=lang, homeUrl=pkg.home)
-        # Some older clients resolve paths relative to the repository URL.
-        for kind in ("apk", "jar"):
-            name = f"{pkg.stem}.{kind}"
-            data = (Path("dist") / name).read_bytes()
-            copies[Path(kind) / name] = copies[Path(name)] = data
+        # Legacy stores resolve apk/<name> and jar/<name>. The protobuf
+        # store links to immutable release assets. No root copies are needed.
+        record = {"version": pkg.version, "tag": pkg.tag}
+        for kind in FORMATS:
+            data = pkg.input_file(kind).read_bytes()
+            copies[pkg.file(kind)] = data
+            record[kind] = hashlib.sha256(data).hexdigest()
+        records[pkg.slug] = record
         copies[Path("icon") / (pkg.package + ".png")] = pkg.icon.read_bytes()
 
     encoded = json.dumps(legacy, separators=(",", ":")).encode("utf-8")
     copies[Path("index.min.json")] = copies[Path("index.tachimanga.json")] = encoded
     copies[Path("index.json")] = json_format.MessageToJson(index, preserving_proto_field_name=True).encode("utf-8")
     copies[Path("index.pb")] = gzip.compress(index.SerializeToString(deterministic=True), mtime=0)
+    copies[RELEASE_RECORD] = (json.dumps(records, indent=2) + "\n").encode("utf-8")
     return copies
+
+
+def checksum_lines(pkg):
+    for kind in FORMATS:
+        path = pkg.file(kind)
+        yield f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}"
+
+
+def obsolete_packages(tracked, catalog):
+    """Only retire versioned outputs owned by this store, never arbitrary files."""
+    expected = {pkg.file(kind).as_posix() for pkg in catalog for kind in FORMATS}
+    names = "|".join(re.escape(f"{pkg.language}.{pkg.slug}") for pkg in catalog)
+    managed = re.compile(rf"(?:(?:apk|jar|dist)/)?tachiyomi-(?:{names})-v1\.6\.\d+\.(?:apk|jar)")
+    sums = {pkg.checksums.as_posix() for pkg in catalog}
+    return sorted(path for path in tracked if path not in expected and (managed.fullmatch(path) or path in sums))
+
+
+def stage_outputs(outputs, catalog):
+    # Keep old files locally. Upgrade tests obtain archived builds from
+    # earlier commits, even when their GitHub releases have been retired.
+    tracked = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")
+    stale = obsolete_packages(tracked, catalog)
+    if stale:
+        subprocess.run(["git", "rm", "--quiet", "--cached", "--", *stale], check=True)
+    subprocess.run(["git", "add", "--force", "--", *(path.as_posix() for path in outputs)], check=True)
+    print(f"Staged current store files. Retired {len(stale)} old paths from Git only.")
 
 
 def check_previous(catalog):
@@ -222,10 +307,14 @@ def matches(path, data):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="Check all generated files without writing")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="Check all generated files without writing")
+    mode.add_argument("--stage", action="store_true", help="Stage current store files and untrack old installers")
+    parser.add_argument("--release", help="Group newly built versions under one store-YYYY.MM.DD[-N] tag")
     args = parser.parse_args()
     os.chdir(ROOT)
-    catalog = packages()
+    catalog = packages(args.release)
+    group = release_group(catalog, args.release) if args.release is not None else []
     check_previous(catalog)
     outputs = render(load_schema(), catalog)
     # Validate the whole catalog before changing any published path.
@@ -235,6 +324,13 @@ def main():
     for path in changed:
         path.parent.mkdir(exist_ok=True)
         path.write_bytes(outputs[path])
+    if group and not args.check:
+        sums = Path("build") / args.release / "SHA256SUMS.txt"
+        sums.parent.mkdir(parents=True, exist_ok=True)
+        sums.write_bytes("".join(line + "\n" for pkg in group for line in checksum_lines(pkg)).encode("ascii"))
+        print(f"Release checksums: {sums}")
+    if args.stage:
+        stage_outputs(outputs, catalog)
     for pkg in catalog:
         print(f"{pkg.name} {pkg.version} ({pkg.code}) | {len(pkg.ids)} source(s) | {pkg.tag}")
     print(f"Verified {len(outputs)} store files. Updated {len(changed)}.")

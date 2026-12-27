@@ -3,7 +3,7 @@
 /sources/AndroidManifest.xml.in text eol=lf
 /AndroidManifest.xml text eol=lf
 /index*.json text eol=lf
-/dist/*SHA256SUMS.txt text eol=lf
+/sources/releases.json text eol=lf
 *.pb binary
 *.jar binary
 *.apk binary

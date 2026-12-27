@@ -59,6 +59,9 @@ function makeSiteReader(options, dom) {
     }
 
     function catalog() {
+        const nav = one('.wp-pagenavi, .nav-links, .pagination');
+        const current = nav && Number(txt('.current, [aria-current="page"]', nav));
+        if (current && current !== options.page) return wait('catalog page ' + options.page);
         const rows = new Map();
         for (const card of all('.page-item-detail, .c-tabs-item__content')) {
             const link = one('.post-title a[href]', card) || one('.item-thumb a[href], .tab-thumb a[href]', card);
@@ -86,11 +89,9 @@ function makeSiteReader(options, dom) {
                 rows.set(key, item);
             }
         }
-        const nav = one('.wp-pagenavi, .nav-links, .pagination');
         let next = false;
         if (nav) {
-            const current = Number(txt('.current, [aria-current="page"]', nav)) || options.page;
-            next = all('a[href]', nav).some(a => Number(text(a)) === current + 1 ||
+            next = all('a[href]', nav).some(a => Number(text(a)) === options.page + 1 ||
                 /(?:^|\s)(?:nextpostslink|next)(?:\s|$)/.test(attr(a, 'class')));
         }
         if (!rows.size) {

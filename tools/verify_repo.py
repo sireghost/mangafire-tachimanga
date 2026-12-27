@@ -5,6 +5,7 @@ import gzip
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import urllib.request
@@ -13,7 +14,10 @@ import zipfile
 
 from google.protobuf import json_format
 
-from update_repo import ANDROID, BASE, RELEASES, REPOSITORY, ROOT, load_schema, packages, validate_build
+from update_repo import (
+    ANDROID, BASE, RELEASES, REPOSITORY, ROOT, checksum_lines, load_schema,
+    obsolete_packages, packages, validate_build,
+)
 
 
 def require(condition, message):
@@ -52,9 +56,10 @@ def verify_upgrade(previous, current, previous_ref=None):
             require(before == after, f"Metadata changed without a version bump for {package}")
             if previous_ref:
                 for url in (before.resources.jarUrl, before.resources.apkUrl):
-                    path = "dist/" + url.rsplit("/", 1)[-1]
-                    data = subprocess.check_output(["git", "show", f"{previous_ref}:{path}"])
-                    require(Path(path).read_bytes() == data, f"Replaced an existing release at {path}")
+                    name = url.rsplit("/", 1)[-1]
+                    path = Path(name.rsplit(".", 1)[-1]) / name
+                    data = subprocess.check_output(["git", "show", f"{previous_ref}:{path.as_posix()}"])
+                    require(path.read_bytes() == data, f"Replaced an existing release at {path}")
             print(f"Unchanged {after.name} {after.versionName}")
         else:
             require(after.versionName != before.versionName, f"Version name did not change for {package}")
@@ -108,13 +113,11 @@ def verify_packages(index, cache):
         entry = entries[pkg.package]
         validate_build(pkg)
         release = f"{RELEASES}/{pkg.tag}"
-        downloads[f"{release}/{pkg.checksums.name}"] = pkg.checksums
+        downloads.setdefault(f"{release}/SHA256SUMS.txt", set()).update(checksum_lines(pkg))
         for kind, url in (("jar", entry.resources.jarUrl), ("apk", entry.resources.apkUrl)):
             name = f"{pkg.stem}.{kind}"
             require(url == f"{release}/{name}", f"Wrong release URL for {name}")
-            file = Path("dist") / name
-            data = file.read_bytes()
-            require(Path(name).read_bytes() == data == (Path(kind) / name).read_bytes(), f"Stale copy of {name}")
+            file = pkg.file(kind)
             with zipfile.ZipFile(file) as archive:
                 names = archive.namelist()
                 require(len(set(names)) == len(names) and archive.testzip() is None, f"Bad ZIP structure in {name}")
@@ -156,8 +159,7 @@ def public_urls(index):
             urls[f"{raw}/icon/{pkg.package}.png"] = pkg.icon
             for kind in ("apk", "jar"):
                 name = f"{pkg.stem}.{kind}"
-                urls[f"{raw}/{kind}/{name}"] = Path("dist") / name
-                urls[f"{raw}/{name}"] = Path("dist") / name
+                urls[f"{raw}/{kind}/{name}"] = pkg.file(kind)
     urls[f"https://raw.githubusercontent.com/{REPOSITORY}/refs/heads/master/index.min.json"] = Path("index.min.json")
     return urls
 
@@ -170,11 +172,17 @@ def check_download(pair):
             data = response.read()
     except OSError as exc:
         raise ValueError(f"Failed to fetch {url} ({exc})") from exc
+    if isinstance(file, set):
+        # Older grouped releases can still serve one unchanged extension.
+        # Validate its two files without requiring all other versions to be current.
+        lines = data.decode("ascii").splitlines()
+        names = {line[66:] for line in lines}
+        require(all(re.fullmatch(r"[a-f0-9]{64}  [\w.-]+\.(?:jar|apk)", line) for line in lines)
+                and len(names) == len(lines) and file.issubset(lines), f"Incorrect release checksums at {url}")
+        return
     local = file.read_bytes()
     if file.suffix == ".json":
         require(json.loads(data) == json.loads(local), f"Stale JSON at {url}")
-    elif file.suffix == ".txt":
-        require(data.splitlines() == local.splitlines(), f"Wrong checksums at {url}")
     else:
         require(data == local, f"Stale or incorrect bytes at {url}")
 
@@ -188,6 +196,14 @@ def main():
     mode.add_argument("--online", action="store_true", help="Check assets and all published branches")
     args = parser.parse_args()
     os.chdir(ROOT)
+    if (ROOT / ".git").exists():
+        tracked = subprocess.check_output(["git", "ls-files", "-z"]).decode().split("\0")
+        catalog = packages()
+        stale = obsolete_packages(tracked, catalog)
+        require(not stale, f"{len(stale)} old package paths still tracked. Run tools/update_repo.py --stage.")
+        for pkg in catalog:
+            for kind in ("apk", "jar"):
+                require(pkg.file(kind).as_posix() in tracked, f"Missing from Git: {pkg.file(kind)}")
     schema = load_schema()
     index = verify_indexes(schema)
     if args.previous:

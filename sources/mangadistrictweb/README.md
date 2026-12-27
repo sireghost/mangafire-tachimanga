@@ -24,13 +24,13 @@ Use **Popular**, **Latest**, or a title search. You can paste a MangaDistrict se
 | Full-size covers | On | Uses MangaDistrict’s complete cover image where available. Turn it off to reduce image traffic and use smaller previews. |
 | Use WebView | Off | Switch on if direct HTML loading fails. Rendering the site may take longer. |
 
-For migration, leave **All ratings** and **Exact matches first** enabled to check for mature listings when the first results page lacks an exact title. The retry keeps the other filters. **Exclude 18+** and explicit sorting skip this retry.
+For migration, leave **All ratings** and **Exact matches first** enabled to check for mature listings when the first results page lacks an exact title. The retry keeps the other filters. If it supplies the entire first page, scrolling continues that search. **Exclude 18+** and explicit sorting skip this retry.
 
 MangaDistrict can list official, uncensored and fan editions as separate series. Check the edition and chapter numbers before confirming [a migration](https://tachimanga.app/help/guides/source-migration.html). The source preserves distinct release links, including chapters with the same number. A listing repeated on the same results page appears once. Titles remain separate so you can choose the exact series and scanlator you want.
 
 ## Reading and updates
 
-A library refresh checks the website for chapters. A new chapter needs no extension update. MangaDistrict provides the cover and reader images. The source prefers the original cover where available. It keeps a better copy of the same artwork if a refresh only offers a smaller preview. It requests the complete chapter in **List style**.
+A library refresh checks the website for chapters. A new chapter needs no extension update. MangaDistrict provides the cover and reader images. The source checks the available sizes in direct mode and WebView and prefers the original cover where available. It keeps a better copy of the same artwork if a refresh only offers a smaller preview. It requests the complete chapter in **List style**.
 
 If a chapter list is incomplete, refresh it or check the site in WebView. Volume-qualified chapter links are supported, including the two quality variants used by some uncensored titles. If a verification screen appears, complete it on the website. The source checks for gaps in numbered pages and discrepancies in chapter counts. If the site asks you to wait, retry after the indicated time. The extension does not automatically retry those requests.
 

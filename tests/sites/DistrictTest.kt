@@ -36,6 +36,7 @@ private class DistrictChecks(
     private var status = 200
     private var retryAfter: String? = null
     private var matureStatus = 200
+    private var stalePage = false
     private val before = WebView.visited.size
     private val strictMerge = source.name == "MangaDistrict Merge"
 
@@ -51,10 +52,13 @@ private class DistrictChecks(
             check(incoming.url.host == "mangadistrict.com")
             requests.add(incoming.url)
             val final = redirect?.let { incoming.newBuilder().url(it).build() } ?: incoming
-            val body = when {
+            val original = when {
                 incoming.url.queryParameter("adult") == "1" && incoming.url.queryParameter("s") == "The River" -> catalog
                 else -> html
             }
+            val body = if (incoming.url.encodedPath.endsWith("/page/2/") && !stalePage) {
+                original.replace("class=\"current\">1", "class=\"current\">2")
+            } else original
             val code = if (incoming.url.queryParameter("adult") == "1") matureStatus else status
             Response.Builder().request(final).protocol(Protocol.HTTP_1_1).code(code).message("Test")
                 .apply { retryAfter?.let { header("Retry-After", it) } }
@@ -111,9 +115,20 @@ private class DistrictChecks(
         html = html.replace("/thumbnail/river-full.webp", "https://unrelated.invalid/wrong.webp")
         check(source.getPopularManga(1).mangas.single { it.url == path }.thumbnail_url ==
             "https://cdn.mangadistrict.com/thumbnail/river-700.webp")
+        val picture = "<picture><source media='print' srcset='/print.webp 5x'>" +
+            "<source type='image/webp' srcset='/river-small.webp 1x, /river-large.webp 3x, https://bad.invalid/art.jpg 4x'>" +
+            "<img src='/river-small.webp'></picture>"
+        html = catalog.replace(Regex("""<img[^>]*data-default-src="[^"]*river.webp"[^>]*>"""), picture)
+        check(source.getPopularManga(1).mangas.single { it.url == path }.thumbnail_url == "$home/river-large.webp")
+        prefs.change("full_covers", false)
+        check(source.getPopularManga(1).mangas.single { it.url == path }.thumbnail_url == "$home/river-small.webp")
+        prefs.change("full_covers", true)
         html = catalog
         source.getPopularManga(2)
         check(requests.last().toString() == "$home/series/page/2/?m_orderby=views")
+        stalePage = true
+        rejects("page 2") { source.getPopularManga(2) }
+        stalePage = false
     }
 
     private suspend fun migration() {
@@ -191,11 +206,27 @@ private class DistrictChecks(
         val adultFallback = source.getSearchManga(1, "The River", FilterList())
         check(adultFallback.mangas.first().title == "The River")
         check(requests.drop(fallbackStart).map { it.queryParameter("adult") } == listOf(null, "1"))
+        check(adultFallback.hasNextPage)
+        val next = source.getSearchManga(2, "The River", FilterList())
+        check(next.mangas.isNotEmpty() && !next.hasNextPage && requests.size == fallbackStart + 3)
+        check(requests.last().encodedPath == "/page/2/" && requests.last().queryParameter("adult") == "1")
+        val changed = source.getFilterList()
+        changed.choose("Genres", "Manhwa")
+        check(source.getSearchManga(2, "The River", changed).mangas.isEmpty())
+        check(requests.last().queryParameter("adult") == null)
+        check(source.getSearchManga(2, "Another title", FilterList()).mangas.isEmpty())
+        check(requests.last().queryParameter("adult") == null)
+        val safeOnly = source.getFilterList()
+        safeOnly.select("Content rating", "Exclude 18+")
+        check(source.getSearchManga(2, "The River", safeOnly).mangas.isEmpty())
+        check(requests.last().queryParameter("adult") == "0")
         html = catalog.replace(">The River<", ">Unrelated Title<")
         val exactAdultStart = requests.size
         val exactAdult = source.getSearchManga(1, "The River", FilterList())
         check(exactAdult.mangas.any { it.title == "The River" })
         check(requests.drop(exactAdultStart).map { it.queryParameter("adult") } == listOf(null, "1"))
+        source.getSearchManga(2, "The River", FilterList())
+        check(requests.last().queryParameter("adult") == null)
         val migration = source.getFilterList()
         migration.choose("Genres", "Manhwa")
         migration.textField("Author", "Long & Short")
@@ -360,6 +391,12 @@ private class DistrictChecks(
         check(source.getPageList(chapters.first())[2].imageUrl == "$home/page.webp?crop=0,30")
         html = html.replace("/page-small.webp 1x, /page.webp?crop=0,30 2x", "/placeholder.jpg 1x, data:image/png;base64,blank 2x")
         rejects("page 3") { source.getPageList(chapters.first()) }
+        html = reader.replace(Regex("""<img id="image-0"[^>]+>"""),
+            "<picture><source srcset='/small.webp 120w, /big.webp?crop=0,30 950w'>" +
+                "<img id='image-0' src='/small.webp'></picture>")
+        check(source.getPageList(chapters.first()).first().imageUrl == "$home/big.webp?crop=0,30")
+        html = html.replace("id='image-0'", "id='image-0' data-src='/original.webp'")
+        check(source.getPageList(chapters.first()).first().imageUrl == "$home/original.webp")
         html = reader.replace("image-1\"", "image-3\"")
         rejects("incomplete") { source.getPageList(chapters.first()) }
         html = reader.replace(Regex("""<div class="page-break">\s*<img id="image-0"[^>]+>\s*</div>"""), "")

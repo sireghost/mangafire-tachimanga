@@ -100,6 +100,33 @@ internal fun alternateApostrophes(term: String): String? {
     return term.replace(apostrophe, replacement).takeIf { it != term }
 }
 
+// Only retain active, multi-page retries. Scope them to this source instance
+// and the complete first-page URL, so other filters and searches stay separate.
+internal class SearchContinuations(private val clock: () -> Long = System::nanoTime) {
+    private val active = linkedMapOf<String, Long>()
+
+    @Synchronized
+    fun useRetry(first: String, page: Int): Boolean {
+        if (active.isEmpty()) return false
+        val now = clock()
+        val iterator = active.values.iterator()
+        while (iterator.hasNext()) {
+            if (now - iterator.next() !in 0L until 300_000_000_000L) iterator.remove()
+        }
+        if (page == 1) active.remove(first)
+        if (first !in active) return false
+        remember(first)
+        return true
+    }
+
+    @Synchronized
+    fun remember(first: String) {
+        active.remove(first)
+        active[first] = clock()
+        if (active.size > 8) active.remove(active.keys.first())
+    }
+}
+
 // Only an explicit edition label inside brackets is authoritative. Words in
 // the actual title and the absence of a group say nothing about translation.
 internal fun editionLabel(title: String): String? {

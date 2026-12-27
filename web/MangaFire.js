@@ -30,22 +30,21 @@ function makeMangaFireReader(options) {
     function cover(el, best = null) {
         const img = one('img:not(.flag)', el);
         if (!img) return best;
-        const consider = (raw, width) => {
-            const url = asset(raw);
+        const consider = (url, width) => {
             if (!url) return;
             const poster = /\/images\/poster\//i.test(url.pathname);
-            const size = width || Number(thumbnail.exec(url.pathname)?.[1]) || Infinity;
+            const size = width ?? (Number(thumbnail.exec(url.pathname)?.[1]) || Infinity);
             if (!best || (poster && !best.poster) || (poster === best.poster && size > best.size))
                 best = {url, poster, size};
         };
-        for (const key of ['data-srcset', 'srcset']) {
-            const entries = attr(img, key).trim();
-            for (const match of entries.matchAll(/(?:^|,\s*)(\S+)\s+(\d+(?:\.\d+)?)[wx]\s*(?=,|$)/g))
-                consider(match[1], Number(match[2]));
-        }
-        for (const key of ['data-original', 'data-original-src', 'data-src', 'data-lazy-src', 'src'])
-            consider(attr(img, key));
-        consider(img.currentSrc);
+        for (const key of ['data-original', 'data-original-src']) consider(asset(attr(img, key)));
+        const sized = responsiveImage(img, asset);
+        if (sized) consider(sized.url, sized.size);
+        // A fallback without an @ suffix is not necessarily a full poster.
+        // The currentSrc property can point to the smallest srcset entry.
+        const fallback = sized ? 0 : undefined;
+        for (const key of ['data-src', 'data-lazy-src', 'src']) consider(asset(attr(img, key)), fallback);
+        consider(asset(img.currentSrc), fallback);
         return best;
     }
     const highResolutionCover = best => {
@@ -126,7 +125,8 @@ function makeMangaFireReader(options) {
     // Keep distinct releases of the same chapter, keyed by their actual links.
     const chapters = new Map();
     let info = null, expected = 1, previousFirst = '', stableSignature = '', stableSince = 0;
-    let changedAt = 0, restoreStage = 0, pending = null, oldestFirst = null;
+    let changedAt = 0, pending = null, oldestFirst = null;
+    let menu = '', menuSince = 0, submitted = '', previousRows = null, restoreUntil = 0;
     const original = {};
     let requestedAt = 0, sawBusy = false;
     const old = options.previous || [];
@@ -169,37 +169,65 @@ function makeMangaFireReader(options) {
         return releases.filter(row => !hidden.has(row)).map(row => chosen.get(row) || row);
     }
 
+    const rowLinks = () => all('.chapters .chapter a.chapter__num').map(a => attr(a, 'href')).join('|');
     function chooseFilter(button, key, target, restoring = false) {
         const language = key === 'language';
         const current = txt('.dropdown__value', button) || attr(button, 'aria-label').split(':').pop().trim();
         if (current === target || (!restoring && language && flag(button) === options.flag)) return true;
-        if (button.disabled || !current) return false;
+        if (button.disabled || attr(button, 'aria-disabled') === 'true' || !current) return false;
+        const now = Date.now(), id = key + '/' + target;
+        if (submitted === id && now - changedAt < 500) return false;
+        if (menu !== id) {
+            menu = id;
+            menuSince = now;
+        }
         if (attr(button, 'aria-expanded') !== 'true') {
-            if (Date.now() - changedAt < 100) return false;
+            if (now - changedAt < 100) return false;
             button.click();
-            changedAt = Date.now();
+            changedAt = now;
         }
         const choices = all('[role="option"]', button.parentElement);
         if (!choices.length) return false;
         const choice = choices.find(opt => label(opt) === target || (!restoring && language && flag(opt) === options.flag));
         if (choice) {
             if (!restoring && !original[key]) original[key] = current;
+            if (!restoring) previousRows = rowLinks();
+            submitted = id;
             // These listbox options commit on mouse down, before focus is lost.
             choice.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, view: window }));
             if (choice.isConnected) choice.click();
             changedAt = Date.now();
             stableSignature = '';
             sawBusy = false;
-        } else {
+        } else if (now - menuSince >= 750) {
+            // A dropdown may render its selected item before its other choices.
             button.click();
-            if (restoring) delete original[key];
-            else pending = language ? done({ info, chapters: [] }) :
+            if (restoring) return true;
+            pending = language ? done({ info, chapters: [] }) :
                 error('Choose All types in MangaFire’s chapter filter and retry.');
         }
         return false;
     }
 
+    function finish(value) {
+        pending = value;
+        // The toolbar can remount between two selections. Give each original
+        // preference its own bounded chance to return, including after errors.
+        for (const key of ['type', 'language']) {
+            if (!original[key]) continue;
+            if (!restoreUntil) restoreUntil = Date.now() + 1800;
+            const field = key === 'type' ? 'Chapter type' : 'Language';
+            const trigger = one('.chapters__toolbar button[aria-label^="' + field + ':"]');
+            if (Date.now() < restoreUntil && (!trigger || !chooseFilter(trigger, key, original[key], true)))
+                return wait('restoring ' + field.toLowerCase(), 65);
+            delete original[key];
+            restoreUntil = 0;
+        }
+        return pending;
+    }
+
     function series() {
+        if (pending) return finish(pending);
         if (!info) info = details();
         if (!info) return wait('details');
         if (!options.chapters) return done({ info });
@@ -207,18 +235,6 @@ function makeMangaFireReader(options) {
         if (!section) return wait('chapters');
         const button = one('.chapters__toolbar button[aria-label^="Language:"]', section);
         const type = one('.chapters__toolbar button[aria-label^="Chapter type:"]', section);
-        function finish(value) {
-            pending = value;
-            // Restore the site's preferences, even after an incomplete page.
-            if (restoreStage++ < 32) {
-                if (original.type && type && !chooseFilter(type, 'type', original.type, true))
-                    return wait('restoring chapter type', 55);
-                if (original.language && button && !chooseFilter(button, 'language', original.language, true))
-                    return wait('restoring language', 55);
-            }
-            return pending;
-        }
-        if (pending) return finish(pending);
         const status = txt('.section__status, .chapters__empty', section);
         if (/could not be loaded|failed to load|too many requests|try again|unavailable/i.test(status)) {
             return finish(error(status.slice(0, 170)));
@@ -230,13 +246,20 @@ function makeMangaFireReader(options) {
             return wait(progress, 65);
         }
         const empty = /no chapters|no releases|nothing here|no results/i.test(status);
-        if (empty && !chapters.size && !button) {
-            return done({ info, chapters: [] });
+        if (empty && !chapters.size && !button &&
+            (previousRows === null || sawBusy || Date.now() - changedAt >= 900)) {
+            return finish(done({ info, chapters: [] }));
         }
         if (!button || !chooseFilter(button, 'language', options.language)) return wait('language', 55);
         // Give each change time to start even if WebKit missed its busy state.
         if (!sawBusy && Date.now() - changedAt < 120) return wait('chapter filters', 60);
         if (type && !chooseFilter(type, 'type', 'All types')) return wait('chapter type', 55);
+        if (previousRows !== null) {
+            // A new button value can appear while the previous list remains.
+            if (!sawBusy && Date.now() - changedAt < 900 && previousRows === rowLinks())
+                return wait('chapter filters', 80);
+            previousRows = null;
+        }
         if (one('.chapters__toolbar input[aria-label="Find chapter by number"]', section)?.value?.trim())
             return finish(error('Clear the chapter number search in MangaFire’s WebView and try again.'));
         const ascending = attr(one('.chapters__sort', section), 'aria-label') === 'Oldest first';
@@ -353,17 +376,19 @@ function makeMangaFireReader(options) {
         const control = n => {
             if (!firstControl) return null;
             const labeled = one('.reader-progress__segment[data-label="' + n + '"]', root);
-            if (labeled || attr(firstControl, 'data-label')) return labeled;
+            if (labeled) return labeled;
             // Some readers expose only aria-label, including reversed controls.
             const buttons = controls();
             const match = buttons.find(el => Number(attr(el, 'aria-label').match(/^Page\s+(\d+)/i)?.[1]) === n);
-            return match || buttons[n - 1];
+            if (match || buttons.length !== total || attr(firstControl, 'data-label') || countMatch) return match;
+            return buttons[n - 1];
         };
         for (const image of root.querySelectorAll('img.reader-page__image')) {
             const index = Number((attr(image, 'alt').match(/Page\s+(\d+)/i) || [])[1]);
             if (!(index >= 1 && index <= total) || readerPages.images.has(index)) continue;
-            const url = asset(image.currentSrc) || asset(attr(image, 'src')) || asset(attr(image, 'data-src')) ||
-                asset(attr(image, 'data-original')) || asset(attr(image, 'data-lazy-src'));
+            const url = asset(attr(image, 'data-original')) || asset(attr(image, 'data-src')) ||
+                asset(attr(image, 'data-lazy-src')) || responsiveImage(image, asset)?.url ||
+                asset(image.currentSrc) || asset(attr(image, 'src'));
             if (url) readerPages.images.set(index, url.href);
         }
         return readerPages.advance(total, () => {
@@ -371,8 +396,14 @@ function makeMangaFireReader(options) {
             return Number(attr(active, 'data-label') || attr(active, 'aria-label').match(/^Page\s+(\d+)/i)?.[1]);
         }, n => {
             const button = control(n);
-            if (button) button.click();
-            else holders()[n - 1]?.scrollIntoView?.({block: 'center'});
+            if (button) {
+                if (button.disabled || attr(button, 'aria-disabled') === 'true') return false;
+                button.click();
+            } else {
+                const slots = holders();
+                if (slots.length !== total || !slots[n - 1]?.scrollIntoView) return false;
+                slots[n - 1].scrollIntoView({block: 'center'});
+            }
         });
     }
 

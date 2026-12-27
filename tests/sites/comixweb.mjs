@@ -1,12 +1,30 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fixture, makeBrowser } from './browser.mjs';
+import { checkReaderTiming } from './reader-window.mjs';
 
 const open = makeBrowser('comixweb');
 const series = '/title/bb1-ocean';
 const reader = series + '/1004-chapter-7';
 const html = name => fixture('comix', name);
 const numbers = n => Array.from({length: n}, (_, i) => i + 1);
+
+test('Comix honors picture sources, explicit originals and smaller covers', () => {
+    const low = '/images/covers/aa/low.jpg';
+    const high = '/images/covers/aa/high.jpg';
+    const markup = '<picture><source media="print" srcset="/images/covers/aa/print.jpg 4x">' +
+        '<source type="image/webp" srcset="' + low + ' 1x, ' + high + ' 3x, https://other.invalid/bad.jpg 4x">' +
+        '<img src="' + low + '"></picture>';
+    for (const fullCovers of [true, false]) {
+        const view = open('series', html('series'), series, {fullCovers});
+        view.document.querySelector('.mpage__poster').innerHTML = markup;
+        assert.equal(view.step().info.cover, 'https://comix.li' + (fullCovers ? high : low));
+    }
+    const page = open('reader', html('reader'), reader);
+    const image = page.document.querySelector('img.rpage-page__img');
+    image.setAttribute('srcset', 'https://abc.example.site/hi/one 1x, https://abc.example.site/hi/original 2x');
+    assert.equal(page.step().pages[0], 'https://abc.example.site/hi/original');
+});
 
 test('list catalog, full cover URLs, first, last and numeric-only navigation', () => {
     const list = open('catalog', html('archive'), '/browse');
@@ -93,14 +111,15 @@ test('a finished series can still have outstanding chapters on Comix', () => {
     assert.equal(open('series', finished, series).step().info.incomplete, false);
 });
 
-test('the temporary group selection restores the site choice on success and on a bad release', () => {
-    for (const broken of [false, true]) {
+test('the temporary group selection restores the site choice even across delayed renders', () => {
+    for (const mode of ['ready', 'broken', 'late menu', 'late rows', 'disabled on restore']) {
         const page = open('series', html('series'), series);
         const menu = page.document.querySelector('.mpage__group');
         const trigger = menu.querySelector('button');
         trigger.setAttribute('aria-expanded', 'false');
         trigger.textContent = 'Harbor Scans';
         const choices = [];
+        let waiting;
         trigger.addEventListener('click', () => {
             trigger.setAttribute('aria-expanded', 'true');
             for (const label of ['All groups', 'Harbor Scans']) {
@@ -113,19 +132,36 @@ test('the temporary group selection restores the site choice on success and on a
                     trigger.setAttribute('aria-expanded', 'false');
                     for (const other of menu.querySelectorAll('[role=menuitemradio]')) other.remove();
                 });
-                menu.appendChild(item);
+                if (mode === 'late menu' && !choices.length && label === 'All groups') waiting = item;
+                else menu.appendChild(item);
             }
         });
-        if (broken) page.document.querySelector('.mchap-row__primary').setAttribute('href', '/title/other/321');
+        if (mode === 'broken') page.document.querySelector('.mchap-row__primary').setAttribute('href', '/title/other/321');
+        const list = page.document.querySelector('.mchap-list');
+        const saved = list.innerHTML;
+        const hint = page.document.querySelector('.mchap-foot__hint');
+        if (mode === 'late rows') {
+            list.replaceChildren(list.firstElementChild);
+            hint.textContent = 'Showing 1 to 1 of 1 items';
+        }
         let result;
-        for (let i = 0; i < 15; i++) {
+        for (let i = 0; i < 30; i++) {
+            if (i === 4 && waiting) menu.appendChild(waiting);
+            if (mode === 'late rows' && i === 7) {
+                list.innerHTML = saved;
+                hint.textContent = 'Showing 1 to 4 of 4 items';
+            }
+            if (mode === 'disabled on restore') {
+                if (i === 2) trigger.setAttribute('disabled', '');
+                if (i === 13) trigger.removeAttribute('disabled');
+            }
             result = page.step();
             if (result.state !== 'wait') break;
             page.advance(100);
         }
-        if (broken) assert.match(result.message, /link/);
-        else assert.equal(result.chapters.length, 4);
-        assert.deepEqual(choices, ['All groups', 'Harbor Scans']);
+        if (mode === 'broken') assert.match(result.message, /link/);
+        else assert.equal(result.chapters?.length, 4, mode);
+        assert.deepEqual(choices, ['All groups', 'Harbor Scans'], mode);
         assert.equal(trigger.textContent, 'Harbor Scans');
     }
 });
@@ -267,9 +303,9 @@ function readerWindow(count, mode, start, skip = 0, radius = 2) {
     const url = i => 'https://abc.example.site/hi/' + i;
     const order = numbers(count);
     const moves = [];
-    function render(active) {
+    function render(active, range = radius) {
         main.innerHTML = order.map(i => {
-            const mounted = Math.abs(i - active) <= radius;
+            const mounted = Math.abs(i - active) <= range;
             if (!mounted && mode !== 'long-strip') return '';
             const img = mounted && i !== skip ?
                 '<img class="rpage-page__img" alt="Page ' + i + '" src="' + url(i) + '">' :
@@ -286,6 +322,43 @@ function readerWindow(count, mode, start, skip = 0, radius = 2) {
     render(start);
     return {view, main, bar, moves, expected: order.map(url), render};
 }
+
+checkReaderTiming('Comix', (count, start) => {
+    const {view, bar, render, expected} = readerWindow(count, 'single', start);
+    return {bar, render, expected, step(ms) { view.advance(ms); return view.step(); }};
+});
+
+test('a virtual long strip can mount just the numbered slots around the current page', () => {
+    const {view, main, bar, moves, expected} = readerWindow(63, 'single', 37);
+    main.className = 'rpage-main rpage-main--long-strip';
+    bar.replaceChildren(...Array.from(bar.children).reverse());
+    for (let i = 0; i < 24; i++) {
+        assert.ok(main.children.length <= 5);
+        const result = view.step();
+        if (result.state === 'done') {
+            assert.deepEqual(result.pages, expected);
+            assert.equal(moves.at(-1), 37);
+            return;
+        }
+        view.advance(result.retryMs);
+    }
+    assert.fail('A moving strip did not finish');
+});
+
+test('a partial progress bar or a duplicate page number cannot truncate a strip', () => {
+    for (const issue of ['extra holder', 'duplicate', 'missing holder', 'missing button']) {
+        const {view, main, bar, moves} = readerWindow(5, 'long-strip', 3, issue === 'missing holder' ? 3 : 0);
+        if (issue === 'extra holder') main.appendChild(main.firstElementChild.cloneNode(true));
+        if (issue === 'duplicate') bar.children[1].setAttribute('aria-label', 'Go to page 3');
+        if (issue === 'missing holder') main.children[2].remove();
+        if (issue === 'missing button') bar.lastElementChild.remove();
+        for (let i = 0; i < 12; i++) {
+            assert.equal(view.step().state, 'wait', issue);
+            view.advance(400);
+        }
+        assert.ok(moves.length <= 4);
+    }
+});
 
 for (const [mode, count, start, radius] of [
     ['single', 34, 5, 2], ['long-strip', 40, 1, 2], ['long-strip', 143, 83, 2],

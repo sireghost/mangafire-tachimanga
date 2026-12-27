@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [string] $Cache = (Join-Path ([System.IO.Path]::GetTempPath()) 'tachimanga-mf-build'),
-    [ValidateSet('all', 'mangafireweb', 'mangadistrictweb', 'comixweb', 'toongodweb')]
+    [ValidateSet('all', 'mangafireweb', 'mangadistrictweb', 'mangadistrictmergeweb', 'comixweb', 'toongodweb')]
     [string[]] $Source = @('all')
 )
 $ErrorActionPreference = 'Stop'

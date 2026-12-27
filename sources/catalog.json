@@ -19,6 +19,17 @@
     "archive": "series",
     "parser": "Madara"
   },
+  "mangadistrictmergeweb": {
+    "name": "MangaDistrict Merge",
+    "version": "1.6.1",
+    "id": "6743850349295532105",
+    "home": "https://mangadistrict.com",
+    "mirrors": [],
+    "series": "series",
+    "archive": "series",
+    "parser": "Madara",
+    "mergeTitles": true
+  },
   "toongodweb": {
     "name": "ToonGod Web",
     "version": "1.6.4",

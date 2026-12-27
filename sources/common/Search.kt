@@ -37,6 +37,7 @@ internal class Options(id: Long) {
     val fast: Boolean get() = IS_COMIX && saved.getBoolean("fast", true)
     val fullCovers: Boolean get() = saved.getBoolean("full_covers", true)
     val showAliases: Boolean get() = SERIES != "series" && saved.getBoolean("show_aliases", false)
+    val mergeTitles: Boolean get() = MERGE_TITLES && saved.getBoolean("merge_titles", true)
     val webView: Boolean get() = saved.getBoolean("web_view", false)
     val edition: String get() = if (SERIES == "series") saved.getString("edition", null)
         ?.takeIf { it in editions.values }.orEmpty() else ""
@@ -73,6 +74,7 @@ internal class Options(id: Long) {
         if (SERIES == "series") {
             choice("edition", "Preferred edition", "Break ties between exact matches. Searching for an edition takes priority.", editions)
             toggle("show_edition", "Show edition labels", "Use the title’s official or fan edition label when a chapter has no group.", true)
+            if (MERGE_TITLES) toggle("merge_titles", "Merge exact title editions", "Combine only titles with the same normalized title, author and compatible artist. Refresh after changing this.", true)
             toggle("full_covers", "Full-size covers", "Prefer MangaDistrict’s complete cover image. Turn off to reduce image traffic.", true)
             toggle("web_view", "Use WebView", "Use the site's rendered pages if direct HTML loading fails. This may be slower.", false)
         } else {
@@ -105,6 +107,23 @@ internal fun normalizedTitle(value: String): String {
 }
 internal fun matchKey(value: String) = Normalizer.normalize(normalizedTitle(value), Normalizer.Form.NFKC)
     .lowercase(Locale.ROOT).replace(punctuation, "")
+
+private val mergeEditionMarker = Regex(
+    "(?i)(?:18\\s*\\+|19\\s*\\+|r-?1[89]\\+?|\\b(?:uncensored|unofficial|official|fan(?:\\s+edition)?)\\b)",
+)
+
+/** Remove only explicit edition tags for merging. Other parenthesized text is title data. */
+internal fun mergeNormalizedTitle(value: String): String {
+    val term = value.replace(whitespace, " ").trim()
+    return term.replace(bracketTag) { match ->
+        val content = match.groupValues[1].ifBlank { match.groupValues[2] }
+        if (mergeEditionMarker.containsMatchIn(content)) " " else match.value
+    }.replace(whitespace, " ").trim().ifEmpty { term }
+}
+
+/** Exact merge key. Keep punctuation so similarly worded titles cannot collide. */
+internal fun exactMergeKey(value: String) = Normalizer.normalize(mergeNormalizedTitle(value), Normalizer.Form.NFKC)
+    .lowercase(Locale.ROOT).replace(whitespace, " ").trim()
 
 private val variantPunctuation = Regex("[^\\p{L}\\p{M}\\p{N}]+")
 private fun singularToken(token: String): String = when {
@@ -146,6 +165,36 @@ internal fun editionLabel(title: String): String? {
         "unofficial" -> "Unofficial edition"
         else -> null
     }
+}
+
+/** A stable label for a source series when several edition pages are merged. */
+internal fun mergedEditionLabel(title: String, path: String): String {
+    val labels = editionLabels(title).toMutableSet()
+    if (labels.isEmpty()) {
+        val slug = path.substringAfter("/$SERIES/").substringBefore('/').lowercase(Locale.ROOT)
+        if ("uncensored" in slug) labels.add("uncensored")
+        if ("unofficial" in slug) labels.add("unofficial")
+        else if ("official" in slug) labels.add("official")
+        if ("fan" in slug) labels.add("fan")
+    }
+    return when {
+        "official" in labels && "uncensored" in labels -> "Official · Uncensored"
+        "unofficial" in labels && "uncensored" in labels -> "Unofficial · Uncensored"
+        "fan" in labels && "uncensored" in labels -> "Fan · Uncensored"
+        "official" in labels -> "Official"
+        "unofficial" in labels -> "Unofficial"
+        "fan" in labels -> "Fan"
+        "uncensored" in labels -> "Uncensored"
+        else -> "Unlabeled"
+    }
+}
+
+/** Preserve both the edition and the site's scanlator when a chapter has both. */
+internal fun editionScanlator(group: String?, edition: String): String? {
+    val scanlator = group?.trim().orEmpty()
+    if (scanlator.isBlank()) return edition
+    if (scanlator.equals(edition, true)) return edition
+    return "$edition · $scanlator"
 }
 
 private val genres: Map<String, String> = if (IS_COMIX) linkedMapOf(

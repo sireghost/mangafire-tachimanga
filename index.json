@@ -87,6 +87,27 @@
         ]
       },
       {
+        "name": "MangaDistrict Merge",
+        "packageName": "eu.kanade.tachiyomi.extension.en.mangadistrictmergeweb",
+        "resources": {
+          "apkUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/mangadistrictmergeweb-v1.6.1/tachiyomi-en.mangadistrictmergeweb-v1.6.1.apk",
+          "iconUrl": "https://raw.githubusercontent.com/sireghost/mangafire-tachimanga/master/art/mangadistrictmerge-web.png",
+          "jarUrl": "https://github.com/sireghost/mangafire-tachimanga/releases/download/mangadistrictmergeweb-v1.6.1/tachiyomi-en.mangadistrictmergeweb-v1.6.1.jar"
+        },
+        "extensionLib": "1.6",
+        "versionCode": "106001",
+        "versionName": "1.6.1",
+        "contentWarning": "CONTENT_WARNING_MIXED",
+        "sources": [
+          {
+            "id": "6743850349295532105",
+            "name": "MangaDistrict Merge",
+            "language": "en",
+            "homeUrl": "https://mangadistrict.com"
+          }
+        ]
+      },
+      {
         "name": "MangaDistrict Web",
         "packageName": "eu.kanade.tachiyomi.extension.en.mangadistrictweb",
         "resources": {

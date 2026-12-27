@@ -40,6 +40,7 @@ public final class CheckPackage {
                 String title = switch (module) {
                     case "mangafireweb" -> "MangaFire Web";
                     case "mangadistrictweb" -> "MangaDistrict Web";
+                    case "mangadistrictmergeweb" -> "MangaDistrict Merge";
                     case "toongodweb" -> "ToonGod Web";
                     case "comixweb" -> "Comix Web";
                     default -> throw new AssertionError("Unexpected module " + module);

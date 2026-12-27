@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [string] $Cache = (Join-Path ([System.IO.Path]::GetTempPath()) 'tachimanga-mf-build'),
-    [ValidateSet('mangafireweb', 'mangadistrictweb', 'toongodweb', 'comixweb')]
+    [ValidateSet('mangafireweb', 'mangadistrictweb', 'mangadistrictmergeweb', 'toongodweb', 'comixweb')]
     [string] $Source = 'mangafireweb',
     [switch] $JarOnly,
     [switch] $MetadataOnly
@@ -100,7 +100,7 @@ try {
         New-Item -ItemType Directory -Force -Path $sourceDir | Out-Null
         $directories = @('sources\common')
         $transport = 'internal fun transport(source: WebSource, options: Options): Browser = SiteBrowser'
-        if ($Source -eq 'mangadistrictweb') {
+        if ($Source -in @('mangadistrictweb', 'mangadistrictmergeweb')) {
             $libraries += "$Cache\jsoup-1.17.2.jar"
             $directories += 'sources\mangadistrictweb'
             $transport = '' # This source also supports direct HTML parsing.
@@ -118,6 +118,7 @@ try {
             "internal const val SERIES = `"$($site.series)`""
             "internal const val ARCHIVE = `"$($site.archive)`""
             "internal const val IS_COMIX = $(($site.parser -eq 'Comix').ToString().ToLowerInvariant())"
+            "internal const val MERGE_TITLES = $(($site.ContainsKey('mergeTitles') -and [bool]$site.mergeTitles).ToString().ToLowerInvariant())"
             "internal val ORIGINS = listOf($origins)"
             "internal const val PARSER = $quoted"
             $transport

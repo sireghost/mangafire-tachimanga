@@ -27,13 +27,45 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
     var redirect: String? = null
     var status = 200
     var retryAfter: String? = null
+    var mismatch = false
     val before = WebView.visited.size
+    val strictMerge = source.name == "MangaDistrict Merge"
+    if (strictMerge) {
+        check(prefs.getValue("merge_titles").currentValue == true)
+        // Keep the baseline search assertions focused on the unchanged source
+        // behavior. The dedicated merge checks run after the baseline suite.
+        prefs.change("merge_titles", false)
+    }
+    val mergeOfficial = series.replace("/series/river/", "/series/river-official/")
+        .replace("The River", "The River (Official)")
+    val mergeUncensored = series.replace("/series/river/", "/series/river-uncensored/")
+        .replace("The River", "The River (Uncensored)")
+    val mergeCatalog = catalog.replace(
+        "</body>",
+        "<div class='page-item-detail'><div class='item-thumb'><a href='/series/river-official/'>" +
+            "<img src='https://cdn.mangadistrict.com/thumbnail/river-official.webp'></a></div>" +
+            "<div class='post-title'><a href='/series/river-official/'>The River (Official)</a></div></div>" +
+            "<div class='page-item-detail'><div class='item-thumb'><a href='/series/river-uncensored/'>" +
+            "<img src='https://cdn.mangadistrict.com/thumbnail/river-uncensored.webp'></a></div>" +
+            "<div class='post-title'><a href='/series/river-uncensored/'>The River (Uncensored)</a></div></div></body>",
+    )
+    val mismatchUncensored = mergeUncensored.replace("Writer A", "Different Writer")
+    val titleDataCatalog = mergeCatalog.replace(
+        "</body>",
+        "<div class='page-item-detail'><div class='item-thumb'><a href='/series/river-1994/'>" +
+            "<img src='https://cdn.mangadistrict.com/thumbnail/river-1994.webp'></a></div>" +
+            "<div class='post-title'><a href='/series/river-1994/'>The River (1994)</a></div></div></body>",
+    )
     TransportFixture.reply = { incoming ->
         check(incoming.method == "GET" && incoming.header("Referer") == "$home/")
         check(incoming.url.host == "mangadistrict.com")
         requests.add(incoming.url)
         val final = redirect?.let { incoming.newBuilder().url(it).build() } ?: incoming
         val body = when {
+            strictMerge && html == mergeCatalog && incoming.url.encodedPath == "/series/river/" -> series
+            strictMerge && incoming.url.encodedPath.startsWith("/series/river-official") -> mergeOfficial
+            strictMerge && incoming.url.encodedPath.startsWith("/series/river-uncensored") ->
+                if (mismatch) mismatchUncensored else mergeUncensored
             incoming.url.queryParameter("adult") == "1" && incoming.url.queryParameter("s") == "The River" -> catalog
             else -> html
         }
@@ -136,6 +168,29 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
     check(exactAdult.mangas.any { it.title == "The River" })
     check(requests.drop(exactAdultStart).map { it.queryParameter("adult") } == listOf(null, "1"))
     html = catalog
+    if (strictMerge) {
+        prefs.change("merge_titles", true)
+        html = mergeCatalog
+        val merged = source.getSearchManga(1, "The River", FilterList())
+        val mergedTitle = merged.mangas.single { it.url.startsWith("merged:") }
+        check(merged.mangas.size == 2 && mergedTitle.title == "The River")
+        check(mergedTitle.url == "merged:/series/river/|/series/river-official/|/series/river-uncensored/")
+        val mergedUpdate = source.getMangaUpdate(mergedTitle, emptyList(), true, true)
+        check(mergedUpdate.chapters.size == 12)
+        check(mergedUpdate.chapters.count { it.scanlator.orEmpty().startsWith("Official") } == 4)
+        check(mergedUpdate.chapters.count { it.scanlator.orEmpty().startsWith("Uncensored") } == 4)
+        check(mergedUpdate.chapters.count { it.scanlator.orEmpty().startsWith("Unlabeled") } == 4)
+        html = titleDataCatalog
+        val titleData = source.getSearchManga(1, "The River", FilterList())
+        check(titleData.mangas.any { it.url == "/series/river-1994/" })
+        html = mergeCatalog
+        mismatch = true
+        val separate = source.getSearchManga(1, "The River", FilterList())
+        check(separate.mangas.size == 4 && separate.mangas.all { !it.url.startsWith("merged:") })
+        mismatch = false
+        prefs.change("merge_titles", false)
+        html = catalog
+    }
     html = "<main>Unexpected layout</main>"
     rejects("catalog") { source.getLatestUpdates(1) }
     println("Passed MangaDistrict settings, filter combinations, edition tags, covers, duplicate cards and empty results.")

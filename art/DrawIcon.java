@@ -32,6 +32,23 @@ public final class DrawIcon {
                 }
                 g.fillRoundRect(350, 168, 36, 12, 6, 6);
             }
+            case "mangadistrictmergeweb" -> {
+                g.setPaint(new GradientPaint(145, 98, new Color(0xB8F4FF), 280, 332, new Color(0x3D83D8)));
+                g.fillRoundRect(104, 145, 92, 170, 16, 16);
+                g.fillRoundRect(316, 145, 92, 170, 16, 16);
+                g.setColor(new Color(0x172C52));
+                for (int y : new int[]{183, 224}) {
+                    g.fillRoundRect(136, y, 28, 12, 6, 6);
+                    g.fillRoundRect(348, y, 28, 12, 6, 6);
+                }
+                g.setStroke(new BasicStroke(12, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+                g.setColor(new Color(0xE9F7FF));
+                g.drawLine(199, 224, 313, 224);
+                g.drawLine(199, 224, 224, 199);
+                g.drawLine(199, 224, 224, 249);
+                g.drawLine(313, 224, 288, 199);
+                g.drawLine(313, 224, 288, 249);
+            }
             case "toongodweb" -> {
                 g.setPaint(new GradientPaint(153, 110, new Color(0xFFF9A2), 255, 321, new Color(0xFF8A27)));
                 var crown = new Path2D.Double();
@@ -66,6 +83,7 @@ public final class DrawIcon {
             case "comixweb" -> 0x10425C;
             case "toongodweb" -> 0x562A42;
             case "mangadistrictweb" -> 0x43275F;
+            case "mangadistrictmergeweb" -> 0x173A63;
             default -> 0x302442;
         };
         g.setPaint(new GradientPaint(112, 16, new Color(tint), 373, 512, new Color(0x121323)));

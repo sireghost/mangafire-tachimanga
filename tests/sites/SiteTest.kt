@@ -167,6 +167,7 @@ private suspend fun testSite(slug: String, spec: JSONObject, app: Application) {
         println("Testing ${source.name} from ${jar.name} as ${source.id}, ${prefs.size} settings.")
         when (slug) {
             "mangadistrictweb" -> district(source, prefs, factory)
+            "mangadistrictmergeweb" -> district(source, prefs, factory)
             "toongodweb" -> toonGod(source, prefs, factory)
             "comixweb" -> comix(source, prefs, factory)
             else -> error("Unknown source $slug")

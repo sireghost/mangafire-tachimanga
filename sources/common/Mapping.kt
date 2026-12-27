@@ -37,6 +37,11 @@ internal fun titlePath(input: String): String? {
     return "/$SERIES/${parts[1]}" + if (IS_COMIX) "" else "/"
 }
 
+internal fun mergedTitleUrl(paths: List<String>): String? {
+    val valid = paths.mapNotNull { titlePath(it) }.distinct()
+    return valid.takeIf { it.size >= 2 }?.joinToString("|", prefix = "merged:")
+}
+
 internal fun mergedTitlePaths(input: String): List<String>? {
     if (!input.startsWith("merged:")) return null
     val values = input.removePrefix("merged:").split('|').mapNotNull { titlePath(it) }.distinct()

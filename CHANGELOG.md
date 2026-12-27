@@ -1,5 +1,12 @@
 # Changelog
 
+## MangaDistrict Merge 1.6.1
+
+- Add a separate MangaDistrict package so the existing MangaDistrict Web source remains unchanged.
+- Merge only same-page candidates with the same normalized title after removing edition tags, a non-empty exact author match and compatible artist metadata.
+- Keep plain, official, uncensored, fan and official-uncensored releases as distinct chapter links under `Unlabeled`, `Official`, `Uncensored`, `Fan` and combined edition labels.
+- Keep unrelated titles separate when an author or artist check fails.
+
 ## MangaDistrict Web 1.6.16
 
 - Add a **Full-size covers** setting for MangaDistrict. It is enabled by default and can be turned off to reduce image traffic.

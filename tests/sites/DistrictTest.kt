@@ -121,6 +121,11 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
     val adultFallback = source.getSearchManga(1, "The River", FilterList())
     check(adultFallback.mangas.first().title == "The River")
     check(requests.drop(fallbackStart).map { it.queryParameter("adult") } == listOf(null, "1"))
+    html = catalog.replace(">The River<", ">Unrelated Title<")
+    val exactAdultStart = requests.size
+    val exactAdult = source.getSearchManga(1, "The River", FilterList())
+    check(exactAdult.mangas.any { it.title == "The River" })
+    check(requests.drop(exactAdultStart).map { it.queryParameter("adult") } == listOf(null, "1"))
     html = catalog
     html = "<main>Unexpected layout</main>"
     rejects("catalog") { source.getLatestUpdates(1) }
@@ -132,6 +137,14 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
     check(direct.author == "Writer A" && direct.artist == "Painter B, Artist C" && direct.genre == "Adventure, Manhwa")
     check(direct.description == "First line.\n\nSecond paragraph.")
     check(source.getMangaUrl(direct) == "$home$path")
+    html = series.replace(
+        "</body>",
+        "<div class='mtp-cover'><img data-mature-static='https://cdn.mangadistrict.com/thumbnail/river-full.webp' " +
+            "data-default-src='https://cdn.mangadistrict.com/thumbnail/river.webp'></div></body>",
+    )
+    val fullCover = source.getSearchManga(1, "$home$path", FilterList()).mangas.single()
+    check(fullCover.thumbnail_url == "https://cdn.mangadistrict.com/thumbnail/river-full.webp")
+    html = series
     val prior = requests.size
     for (foreign in listOf("https://mangadistrict.com.invalid/series/river/?a=secret",
                             "http://mangadistrict.com/series/river/", "https://mangadistrict.com@evil.example/series/river/")) {

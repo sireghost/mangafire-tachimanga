@@ -1,5 +1,11 @@
 # Changelog
 
+## MangaDistrict Web 1.6.14
+
+- Prefer MangaDistrict’s full-size cover image over the smaller `og:image` thumbnail on title pages.
+- Retry an All ratings migration search with the explicit mature parameter when the first page has no exact title, even if it contains unrelated results.
+- Keep unrelated first-page matches while adding mature results, so migration can choose the exact series.
+
 ## MangaDistrict Web 1.6.13
 
 - Remove MangaDistrict title merging and its settings entry completely.

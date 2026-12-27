@@ -1,6 +1,6 @@
 # MangaDistrict Web
 
-This release keeps MangaDistrict titles separate, labels untagged variants, supports volume-qualified chapter links used by uncensored quality variants, includes a fallback label for an untagged base edition, a targeted mature-title search retry, reduces direct HTML allocations, skips metadata thumbnails and prefers mature cover variants.
+This release keeps MangaDistrict titles separate, prefers full-size cover images, labels untagged variants, supports volume-qualified chapter links used by uncensored quality variants, includes a fallback label for an untagged base edition, and improves mature-title migration searches.
 
 [Open MangaDistrict](https://mangadistrict.com/) · [Tachimanga repository](https://github.com/sireghost/mangafire-tachimanga/raw/master/index.pb)
 

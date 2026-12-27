@@ -95,13 +95,24 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
         var results = browse(page, term, filters)
         // Some Madara sites hide mature titles unless adult=1 is explicit,
         // even when the source default is All ratings. Keep normal searches
-        // to one request and retry only a genuine first-page miss.
+        // to one request when an exact title is already present. If the first
+        // page only contains unrelated matches, add the explicit mature retry
+        // so bulk migration can still find the intended title.
         val requestedRating = filters.filterIsInstance<Choice>()
             .firstOrNull { it.name == "Content rating" }?.value() ?: saved.rating
         if (!IS_COMIX && page == 1 && term.isNotBlank() && requestedRating == "all" &&
-            results.mangas.isEmpty() && saved.rank &&
-            filters.none { it.name == "Sort by" && it.state != 0 }) {
-            results = browse(page, term, filters, ratingOverride = "1")
+            saved.rank && filters.none { it.name == "Sort by" && it.state != 0 }) {
+            val key = matchKey(term)
+            if (results.mangas.isEmpty() || results.mangas.none { matchKey(it.title) == key }) {
+                val mature = browse(page, term, filters, ratingOverride = "1")
+                if (results.mangas.isEmpty()) results = mature
+                else if (mature.mangas.isNotEmpty()) {
+                    results = MangasPage(
+                        (mature.mangas + results.mangas).distinctBy { it.url },
+                        results.hasNextPage || mature.hasNextPage,
+                    )
+                }
+            }
         }
         if (!saved.rank || page > 1 || term.isBlank() ||
             filters.any { it.name == "Sort by" && it.state != 0 }) return results

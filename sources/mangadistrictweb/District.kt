@@ -108,7 +108,10 @@ private fun Element?.picture(): String {
     return ""
 }
 
-private val COVER_FIELDS = arrayOf("data-src", "data-lazy-src", "data-original", "data-original-src", "data-mature-static", "data-default-src", "src")
+// MangaDistrict exposes a complete cover in data-mature-static and a smaller
+// catalog thumbnail in data-default-src. Prefer the complete image whenever
+// both are present, including on title pages where og:image is thumbnail-only.
+private val COVER_FIELDS = arrayOf("data-mature-static", "data-original", "data-original-src", "data-src", "data-lazy-src", "data-default-src", "src")
 private val NON_LETTER = Regex("[^a-z]")
 private val TITLE_LINK = QueryParser.parse(".post-title a[href]")
 private val PHOTO = QueryParser.parse(".item-thumb img, .tab-thumb img")
@@ -196,8 +199,9 @@ private fun series(doc: Document, requestPath: String, fetchChapters: Boolean): 
     val summary = doc.selectFirst(SUMMARY)
     val description = summary?.select("p")?.map { it.text().trim() }?.filter { it.isNotBlank() }
         ?.joinToString("\n\n").orEmpty().ifBlank { summary?.text().orEmpty() }
-    val cover = doc.selectFirst(META_COVER)?.absUrl("content")?.takeIf { imageUrl(it, false) != null }
-        ?: doc.selectFirst(DETAIL_COVER).picture()
+    val cover = doc.selectFirst(DETAIL_COVER).picture().ifBlank {
+        doc.selectFirst(META_COVER)?.absUrl("content")?.takeIf { imageUrl(it, false) != null }.orEmpty()
+    }
     val info = JSONObject().put("url", path).put("title", title).put("cover", cover).put("description", description)
         .put("author", credits["author"].orEmpty()).put("artist", credits["artist"].orEmpty())
         .put("status", doc.value(".mtp-status").ifBlank { credits["status"].orEmpty() })

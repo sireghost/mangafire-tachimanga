@@ -55,6 +55,15 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
     val matureCover = source.getPopularManga(1)
     check(matureCover.mangas.single { it.url == path }.thumbnail_url ==
         "https://cdn.mangadistrict.com/thumbnail/river-full.webp")
+    html = catalog.replace(
+        "</body>",
+        "<div class='page-item-detail'><div class='item-thumb'><a href='/series/river/'>" +
+            "<img data-mature-static='https://cdn.mangadistrict.com/thumbnail/river-full.webp'></a></div>" +
+            "<div class='post-title'><a href='/series/river/'>The River</a></div></div></body>",
+    )
+    val duplicateCover = source.getPopularManga(1)
+    check(duplicateCover.mangas.single { it.url == path }.thumbnail_url ==
+        "https://cdn.mangadistrict.com/thumbnail/river-full.webp")
     html = catalog
     source.getPopularManga(2)
     check(requests.last().toString() == "$home/series/page/2/?m_orderby=views")

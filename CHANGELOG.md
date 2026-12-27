@@ -1,5 +1,10 @@
 # Changelog
 
+## MangaDistrict Web 1.6.15
+
+- Keep the highest-quality cover when MangaDistrict repeats a title card with different image URLs.
+- Preserve the full-size cover when duplicate results arrive in a different order.
+
 ## MangaDistrict Web 1.6.14
 
 - Prefer MangaDistrict’s full-size cover image over the smaller `og:image` thumbnail on title pages.

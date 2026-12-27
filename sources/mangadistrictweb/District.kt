@@ -108,6 +108,13 @@ private fun Element?.picture(): String {
     return ""
 }
 
+private fun coverQuality(url: String): Int = when {
+    url.isBlank() -> 0
+    url.contains("-full.", true) || url.contains("/full/", true) -> 3
+    url.contains("thumbnail", true) -> 1
+    else -> 2
+}
+
 // MangaDistrict exposes a complete cover in data-mature-static and a smaller
 // catalog thumbnail in data-default-src. Prefer the complete image whenever
 // both are present, including on title pages where og:image is thumbnail-only.
@@ -171,8 +178,15 @@ private fun catalog(doc: Document, page: Int): JSONObject {
         val img = row.select(PHOTO).firstOrNull { it.parent()?.normalName() != "noscript" }
             ?: row.selectFirst("img")
         val title = link.text().trim().ifBlank { link.attr("title").trim() }.ifBlank { img?.attr("alt").orEmpty().trim() }
-        if (title.isNotBlank() && items[path]?.optString("cover").isNullOrEmpty())
-            items[path] = JSONObject().put("url", path).put("title", title).put("cover", img.picture())
+        if (title.isNotBlank()) {
+            val cover = img.picture()
+            val current = items[path]
+            if (current == null || coverQuality(cover) > coverQuality(current.optString("cover"))) {
+                items[path] = JSONObject().put("url", path)
+                    .put("title", current?.optString("title").orEmpty().ifBlank { title })
+                    .put("cover", cover)
+            }
+        }
     }
     if (items.isEmpty()) {
         val main = doc.selectFirst(MAIN_CONTENT) ?: doc.body()

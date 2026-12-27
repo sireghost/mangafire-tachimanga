@@ -99,21 +99,15 @@ function makeSiteReader(options, dom) {
         const fields = credits(document);
         const description = synopsis(fields, title);
         const genres = unique(all('.mtp-genres .mtp-chip, .genres-content a').map(text)).join(', ');
-        // MangaDistrict places this shared identifier on the `.mtp` wrapper
-        // in current layouts and on the body in older ones.
-        const releaseNode = toon ? null : one('[class*="wp-manga-release-"]');
-        const releaseMatch = /\bwp-manga-release-([A-Za-z0-9_-]+)\b/.exec(attr(releaseNode, 'class'));
         const poster = options.fullCovers !== false && absolute(attr(one('meta[property="og:image"]'), 'content'));
         const cover = poster || fullCover(image(one('.mtp-cover img, .summary_image img'), options.fullCovers !== false));
-        const info = { 
+        const result = {count: fields.chapters || '', info: {
             url: currentPath, title, cover, description,
             author: fields.author || fields.authors || '',
             artist: fields.artist || fields.artists || '',
             status: txt('.mtp-status') || fields.status || '',
             genres: genres || fields.genres || fields.genre || ''
-        };
-        if (!toon) info.releaseKey = releaseMatch ? releaseMatch[1] : '';
-        const result = {count: fields.chapters || '', info};
+        }};
         if (!options.chapters) {
             cachedInfo = result;
             cachedInfoPath = currentPath;

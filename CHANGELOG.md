@@ -1,5 +1,10 @@
 # Changelog
 
+## MangaDistrict Web 1.6.12
+
+- Revert alternate-name merging based on MangaDistrict publisher IDs, which are shared by unrelated series.
+- Keep title-variant merging limited to normalized matching titles to avoid false merges and duplicate chapter lists.
+
 ## MangaDistrict Web 1.6.11
 
 - Prevent unrelated series from merging just because MangaDistrict assigns them the same publisher release ID.

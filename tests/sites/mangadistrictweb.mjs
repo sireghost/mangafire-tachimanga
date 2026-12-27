@@ -37,7 +37,7 @@ test('MangaDistrict details and chapters keep dates, decimal and duplicate relea
     assert.deepEqual(result.info, {
         url: path, title: 'The River', cover: 'https://cdn.mangadistrict.com/thumbnail/river.webp',
         author: 'Writer A', artist: 'Painter B, Artist C', description: 'First line.\n\nSecond paragraph.',
-        genres: 'Adventure, Manhwa', status: 'Completed', releaseKey: '43318'
+        genres: 'Adventure, Manhwa', status: 'Completed'
     });
     assert.deepEqual(result.chapters.map(x => x.name), ['Chapter 9.5', 'Chapter 9', 'Chapter 9', 'Chapter 0']);
     assert.equal(result.chapters[0].date, '2024-02-29');

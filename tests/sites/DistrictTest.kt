@@ -34,16 +34,6 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
         .replace("The River", "River Sisters (Official Uncensored)")
     val plainVariantSeries = variantSeries.replace("/series/river-alt/", "/series/river-uncensored/")
         .replace("River Sisters (Official Uncensored)", "River Sisters")
-    val landlordSeriesA = series.replace("/series/river/", "/series/landlord-a/")
-        .replace("The River", "The Landlord's Sister")
-    val landlordSeriesB = series.replace("/series/river/", "/series/landlord-b/")
-        .replace("The River", "Another Landlord Story")
-    val falseSeriesA = series.replace("/series/river/", "/series/false-a/")
-        .replace("The River", "Yogurt Lady (Official)")
-        .replace("Writer A", "Author A").replace("Painter B", "Artist A")
-    val falseSeriesB = series.replace("/series/river/", "/series/false-b/")
-        .replace("The River", "Tutor's Efforts : A Million-Dollar Mission (Official)")
-        .replace("Writer A", "Author B").replace("Painter B", "Artist B")
     val variantCatalog = catalog
         .replace("/series/other/", "/series/river-official/")
         .replace(">Other<", ">River Sisters (Official)<")
@@ -58,10 +48,6 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
             incoming.url.encodedPath.startsWith("/series/river-official") -> officialSeries
             incoming.url.encodedPath.startsWith("/series/river-alt") -> variantSeries
             incoming.url.encodedPath.startsWith("/series/river-uncensored") -> plainVariantSeries
-            incoming.url.encodedPath.startsWith("/series/landlord-a") -> landlordSeriesA
-            incoming.url.encodedPath.startsWith("/series/landlord-b") -> landlordSeriesB
-            incoming.url.encodedPath.startsWith("/series/false-a") -> falseSeriesA
-            incoming.url.encodedPath.startsWith("/series/false-b") -> falseSeriesB
             incoming.url.queryParameter("adult") == "1" && incoming.url.queryParameter("s") == "The River" -> catalog
             else -> html
         }
@@ -159,25 +145,6 @@ internal suspend fun district(source: HttpSource, prefs: Map<String, Preference>
         .replace("The River's Sister", "The Landlord's Sister")
     val landlord = source.getSearchManga(1, "Landlord Sister", FilterList())
     check(landlord.mangas.size == 1 && landlord.mangas.single().url.startsWith("merged:"))
-    val aliasCatalog = variantCatalog.replace("/series/river-official/", "/series/landlord-a/")
-        .replace("/series/river-alt/", "/series/landlord-b/")
-        .replace("River Sisters (Official)", "The Landlord's Sister")
-        .replace("The River's Sister", "Another Landlord Story")
-    html = aliasCatalog
-    val aliasMerged = source.getSearchManga(1, "Landlord Story", FilterList())
-    check(aliasMerged.mangas.size == 1 && aliasMerged.mangas.single().url.startsWith("merged:"))
-    html = aliasCatalog
-    val untaggedAliasUpdate = source.getMangaUpdate(aliasMerged.mangas.single(), emptyList(), false, true)
-    check(untaggedAliasUpdate.chapters.any { it.scanlator == "Edition 1" })
-    check(untaggedAliasUpdate.chapters.any { it.scanlator == "Edition 2" })
-    val falseCatalog = variantCatalog
-        .replace("/series/river-official/", "/series/false-a/")
-        .replace("/series/river-alt/", "/series/false-b/")
-        .replace("River Sisters (Official)", "Yogurt Lady (Official)")
-        .replace("The River's Sister", "Tutor's Efforts : A Million-Dollar Mission (Official)")
-    html = falseCatalog
-    val falseMerge = source.getSearchManga(1, "Yogurt Lady", FilterList())
-    check(falseMerge.mangas.none { it.url.startsWith("merged:") })
     html = series
     val mergedUpdate = source.getMangaUpdate(merged.mangas.single(), emptyList(), true, true)
     check(mergedUpdate.chapters.size == 8)

@@ -84,9 +84,13 @@ Use PowerShell 7.4 or newer and Node.js 22 or newer. The checkout already contai
 .\test.ps1 -Source comixweb
 # Optional offline load test with 2,499 releases per source and a 96 MiB heap
 .\test.ps1 -Source all -LoadCycles 2000
+# Replay the 27 December update using the preceding signed packages
+.\test.ps1 -Source all -UpgradeFrom b2709a698b11996bf8adce0f0f0823c5dc5834ae
 ```
 
 The tests load signed packages against [Tachimanga’s published host interfaces](https://github.com/tachimanga/Tachidesk-Server/tree/2e52214106ffab02d13ff61a620def78414a8a45). They check the manifests, source IDs, settings, search, chapter updates and page order. The desktop tests simulate HTTP responses and native WebView callbacks. They also run the embedded JavaScript against synthetic pages. All five sources run with both OkHttp 4 and 5. The optional load test reports desktop processing time and memory use with prepared responses. It excludes website and iPhone rendering time. Installation, verification prompts, device performance and migration matching still depend on Tachimanga and iOS.
+
+Use `-UpgradeFrom` with a trusted earlier store commit to check compatibility. The test verifies the archived JAR files against Git, opens a sample title in the old extension, then loads the updated extension with the saved preferences and chapter data. It compares release links, scanlators and reader pages on every language of the selected updates. The fixtures are local and never touch a real library.
 
 Build a single source with its key below. Omitting `-Source` builds MangaFire. Building replaces that version’s local files in `dist`. A fresh checkout generates a new signing key, so local builds cannot update the official signed copies in this store.
 

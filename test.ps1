@@ -5,7 +5,8 @@ param(
     [ValidateSet('all', 'mangafireweb', 'mangadistrictweb', 'mangadistrictmergeweb', 'comixweb', 'toongodweb')]
     [string[]] $Source = @('all'),
     [ValidateRange(0, 100000)]
-    [int] $LoadCycles = 0
+    [int] $LoadCycles = 0,
+    [string] $UpgradeFrom = ''
 )
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -114,6 +115,26 @@ try {
             $release = Join-Path $PSScriptRoot "dist\tachiyomi-en.$slug-v$($catalog[$slug].version).jar"
             & $java -Xmx96m '-Dfile.encoding=UTF-8' -cp "$loadRuntimes;$release" test.load.WorkloadKt $slug $LoadCycles
         }
+    }
+    if ($UpgradeFrom) {
+        # Use the old commit's exact packages. Refuse an edited or unrelated
+        # local JAR before executing it in the compatibility test.
+        $previous = git rev-parse --verify --end-of-options "$UpgradeFrom^{commit}"
+        $oldIndex = Join-Path $run 'previous-index.json'
+        git show "${previous}:index.min.json" | Set-Content -LiteralPath $oldIndex -Encoding utf8
+        foreach ($entry in (Get-Content -Raw -LiteralPath $oldIndex | ConvertFrom-Json)) {
+            if ($entry.apk -cnotmatch '^tachiyomi-(all|en)\.[a-z]+-v1\.6\.\d+\.apk$') {
+                throw 'Unrecognized package name in the previous index.'
+            }
+            $path = 'dist/' + [System.IO.Path]::ChangeExtension($entry.apk, 'jar')
+            $stored = git rev-parse --verify "${previous}:$path"
+            if ((git hash-object --no-filters -- $path) -ne $stored) {
+                throw "The archived JAR at $path differs from the previous release."
+            }
+        }
+        Write-Host "Replaying signed upgrades from $previous using saved preferences and chapter URLs."
+        & $java @common -classpath $hostcp -d "$run\upgrades.jar" tests\upgrades tests\MangaFireBrowserTest.kt tests\sites\TestBrowser.kt
+        & $java -Xmx96m '-Dfile.encoding=UTF-8' '-Xverify:all' -cp "$run\upgrades.jar;$runtime;$Cache\jsoup-1.17.2.jar" test.upgrades.UpgradeTestKt $oldIndex @Source
     }
 } finally {
     Pop-Location

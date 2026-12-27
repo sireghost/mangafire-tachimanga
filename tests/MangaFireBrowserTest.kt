@@ -14,14 +14,14 @@ private const val cdn = "https://k99.mfcdn1.xyz/mf/test-page-"
 
 private fun document(main: String) = "<html><head><title>Night</title></head><body>$main</body></html>"
 
-private fun catalog(page: Int) = document("""
+internal fun fireCatalog(page: Int) = document("""
     <section class="results">
         <a href="$prefix"><img data-src="$icon"><span class="manga-row__title">Night $page</span></a>
         <nav class="pagination"><button aria-current="page">$page</button><button>${page + 1}</button></nav>
     </section>
 """)
 
-private fun seriesPage(page: Int, count: Int, flag: String = "gb"): String {
+internal fun fireSeriesPage(page: Int, count: Int, flag: String = "gb", language: String = "English"): String {
     val start = count - 20 * (page - 1)
     val next = if (start > 20) "<button aria-label='Next page'></button>" else ""
     val rows = (start downTo maxOf(1, start - 19)).joinToString("") { n ->
@@ -35,13 +35,13 @@ private fun seriesPage(page: Int, count: Int, flag: String = "gb"): String {
         <div class="hero"><img class="hero__img" src="$icon"><h1 class="hero__title">Night</h1>
             <span class="badge"><span class="badge__dot"></span>Releasing</span></div>
         <section class="chapters"><div class="chapters__toolbar">
-            <button aria-label="Language: English"><span class="dropdown__value">English</span></button>
+            <button aria-label="Language: $language"><span class="dropdown__value">$language</span></button>
         </div><div class="chapters__list" aria-busy="false">$rows</div>
         <nav class="pagination"><button aria-current="page">$page</button>$next</nav></section>
     """)
 }
 
-private fun readerPage(images: List<Int>) = document("""
+internal fun fireReaderPage(images: List<Int>) = document("""
     <main class="reader">
         ${(1..5).joinToString("") { n -> """<button class="reader-progress__segment"
             aria-label="Page $n of 5" data-label="$n"></button>""" }}
@@ -56,8 +56,8 @@ internal suspend fun checkMangaFireBrowser(source: HttpSource) = withTimeout(12_
         browser.route = { url, tick ->
             check(url.queryParameter("page") == "2" && url.queryParameter("languages") == "en")
             when (tick) {
-                0 -> catalog(1)
-                2 -> catalog(2)
+                0 -> fireCatalog(1)
+                2 -> fireCatalog(2)
                 else -> null
             }
         }
@@ -71,10 +71,10 @@ internal suspend fun checkMangaFireBrowser(source: HttpSource) = withTimeout(12_
         browser.route = { url, tick ->
             check(url.encodedPath == prefix)
             when (tick) {
-                0 -> seriesPage(1, 44, "fr")
-                2 -> seriesPage(1, 43)
-                3 -> seriesPage(2, 43)
-                4 -> seriesPage(3, 43)
+                0 -> fireSeriesPage(1, 44, "fr")
+                2 -> fireSeriesPage(1, 43)
+                3 -> fireSeriesPage(2, 43)
+                4 -> fireSeriesPage(3, 43)
                 else -> null
             }
         }
@@ -88,8 +88,8 @@ internal suspend fun checkMangaFireBrowser(source: HttpSource) = withTimeout(12_
         browser.route = { _, tick ->
             frames++
             when (tick) {
-                0 -> seriesPage(1, 44)
-                2 -> seriesPage(2, 44)
+                0 -> fireSeriesPage(1, 44)
+                2 -> fireSeriesPage(2, 44)
                 else -> null
             }
         }
@@ -104,8 +104,8 @@ internal suspend fun checkMangaFireBrowser(source: HttpSource) = withTimeout(12_
         browser.route = { url, tick ->
             check(url.encodedPath == first.url)
             when (tick) {
-                0 -> readerPage(listOf(3, 1, 2))
-                2 -> readerPage(listOf(5, 4, 3))
+                0 -> fireReaderPage(listOf(3, 1, 2))
+                2 -> fireReaderPage(listOf(5, 4, 3))
                 else -> null
             }
         }

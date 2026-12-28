@@ -11,7 +11,7 @@ import tempfile
 from playwright.sync_api import Error as BrowserError, sync_playwright
 
 from . import Packages, RELEASES, ROOT, SITES
-from .checks import fixtures_for, inspect
+from .checks import check_source
 from .diagnosis import diagnose
 
 
@@ -32,13 +32,20 @@ def summary(slug, report):
         return f"{stage} {row['status']}" + (f" ({extra})" if extra else "")
     title = SITES[slug]["name"] + " " + report["version"]
     checks = " | ".join(line(stage, row) for stage, row in report["checks"].items())
-    return f"{title}\n  {checks}"
+    lines = [title, "  " + checks]
+    if "working_mirror" in report:
+        lines.append("  All five checks passed on " + report["working_mirror"] +
+                     ". Choose it under Comix domain if needed. No migration is required.")
+    elif report.get("mirrors"):
+        lines.append("  No alternative Comix domain was fully verified.")
+    return "\n".join(lines)
 
 
 def save(report):
     folder = ROOT / "build" / "sitecheck"
     folder.mkdir(exist_ok=True, parents=True)
-    target = folder / (report["mode"] + ".json")
+    suffix = "-" + next(iter(report["sources"])) if len(report["sources"]) == 1 else ""
+    target = folder / (report["mode"] + suffix + ".json")
     # Keep one complete result for each mode, even if a run is interrupted.
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=folder, delete=False) as out:
         json.dump(report, out, ensure_ascii=False, indent=2)
@@ -60,8 +67,7 @@ def run(args):
         report["webkit"] = browser.version
         try:
             for slug in selected:
-                fixtures = fixtures_for(slug) if args.offline else None
-                result = inspect(browser, packages, slug, shared, fixtures)
+                result = check_source(browser, packages, slug, shared, args.offline)
                 sources[slug] = result
                 print(summary(slug, result), flush=True)
         finally:

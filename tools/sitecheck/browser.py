@@ -84,9 +84,11 @@ def parser_error(message):
 class Visit:
     """Isolate a site from the user's browser, other sites and the local model."""
 
-    def __init__(self, browser, slug, fixtures=None, shared=None):
+    def __init__(self, browser, slug, fixtures=None, shared=None, mirror=None):
         self.slug = slug
-        self.home = SITES[slug]["home"]
+        if mirror is not None and (slug != COMIX or mirror not in SITES[COMIX]["mirrors"]):
+            raise ValueError("Only a configured Comix mirror can be checked.")
+        self.home = mirror or SITES[slug]["home"]
         self.fixtures = fixtures
         self.shared = shared if shared is not None else {}
         self.allowed = {self.home}
@@ -178,10 +180,12 @@ class Visit:
         return route.continue_()
 
     def _status(self, response):
-        if self.failed and self.failed.details["reason"] == "rate_limit":
+        if self.failed and self.failed.details["status"] == "blocked":
             return
         if response.request.resource_type in ("script", "xhr", "fetch") and response.status >= 400:
             try:
+                if response.status == 503 and response.headers.get("retry-after"):
+                    raise Finding("blocked", "rate_limit", 503)
                 check_status(response.status)
             except Finding as problem:
                 self.failed = problem
@@ -204,10 +208,18 @@ class Visit:
             raise
 
     def _open(self):
-        response = self.page.goto(self.address, wait_until="domcontentloaded", timeout=18000)
+        # Inspect the HTTP status before waiting for page scripts. A slow
+        # challenge or a rate limit must not be classified as a network timeout.
+        started = monotonic()
+        response = self.page.goto(self.address, wait_until="commit", timeout=18000)
         if response is None:
             raise Finding("unverified", "network")
+        if response.status == 503 and response.headers.get("retry-after"):
+            raise Finding("blocked", "rate_limit", 503)
         check_status(response.status)
+        if response.headers.get("cf-mitigated") == "challenge":
+            raise Finding("blocked", "access", response.status)
+        self.page.wait_for_load_state("domcontentloaded", timeout=max(1, 18000 - (monotonic() - started) * 1000))
         if self.page.url != self.address:
             raise Finding("unverified", "redirect")
         if self.page.evaluate("""() => !!document.querySelector('#challenge-running, #challenge-stage, ' +

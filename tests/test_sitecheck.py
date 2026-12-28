@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from tools.sitecheck import (COMIX, DISTRICT, FIRE, MERGE, RELEASES, SITES, STAGES, TOON,
                              Finding, check_status, store_jar, valid_asset, valid_path)
@@ -134,6 +134,77 @@ except ImportError:
 
 @unittest.skipUnless(sync_playwright, "Use the site check environment for browser tests")
 class BrowserTests(unittest.TestCase):
+    def test_denial_is_detected_before_waiting_for_a_slow_page(self):
+        from tools.sitecheck.browser import Visit
+        fake = Mock()
+        fake.address = "https://comix.li/browse"
+        for code, headers in ((403, {}), (429, {}), (503, {"retry-after": "120"}),
+                              (200, {"cf-mitigated": "challenge"})):
+            fake.page.goto.return_value = Mock(status=code, headers=headers)
+            with self.assertRaises(Finding) as seen:
+                Visit._open(fake)
+            self.assertEqual(seen.exception.details["status"], "blocked")
+            fake.page.wait_for_load_state.assert_not_called()
+        fake.page.goto.assert_called_with(fake.address, wait_until="commit", timeout=18000)
+
+    def test_comix_checks_mirrors_only_for_transport_problems(self):
+        from tools.sitecheck.__main__ import exit_code, summary
+        from tools.sitecheck.checks import check_source
+        from tools.sitecheck.browser import Visit
+
+        def response(stage, status, reason):
+            return dict(result(stage, status, reason)[FIRE], version=RELEASES[COMIX]["version"])
+
+        success = response("search", "pass", None)
+        for state, reason, stage in (("blocked", "access", "search"), ("blocked", "rate_limit", "reader"),
+                                     ("review", "layout", "chapters"), ("unverified", "sample_missing", "search"),
+                                     ("unverified", "timeout", "image"), ("unverified", "redirect", "reader")):
+            with patch("tools.sitecheck.checks.inspect", return_value=response(stage, state, reason)) as inspect:
+                self.assertNotIn("mirrors", check_source(None, None, COMIX, {}, False))
+                self.assertEqual(inspect.call_count, 1)
+
+        for slug, offline in ((COMIX, True), (TOON, False), (FIRE, False)):
+            with patch("tools.sitecheck.checks.inspect", return_value=response("search", "unverified", "network")) as inspect:
+                self.assertNotIn("mirrors", check_source(None, None, slug, {}, offline))
+                self.assertEqual(inspect.call_count, 1)
+
+        timeout = response("search", "unverified", "timeout")
+        with patch("tools.sitecheck.checks.inspect", side_effect=[timeout, success]) as inspect:
+            checked = check_source(None, None, COMIX, {}, False)
+            self.assertEqual(checked["working_mirror"], "comix.st")
+            self.assertEqual(inspect.call_args.kwargs["mirror"], "https://comix.st")
+            self.assertIn("comix.st", summary(COMIX, checked))
+            self.assertEqual(exit_code({COMIX: checked}), 1)
+            self.assertEqual(checked["checks"]["search"]["reason"], "timeout")
+
+        failed = response("reader", "unverified", "server")
+        denied = response("chapters", "blocked", "rate_limit")
+        with patch("tools.sitecheck.checks.inspect", side_effect=[failed, denied]) as inspect:
+            self.assertNotIn("working_mirror", check_source(None, None, COMIX, {}, False))
+            self.assertEqual(inspect.call_count, 2)
+
+        with patch("tools.sitecheck.checks.inspect", side_effect=[
+            response("reader", "unverified", "network"), failed, success
+        ]) as inspect:
+            self.assertEqual(check_source(None, None, COMIX, {}, False)["working_mirror"], "comix.ws")
+            self.assertEqual(inspect.call_count, 3)
+        for slug, mirror in ((FIRE, "https://comix.st"), (COMIX, "https://example.invalid")):
+            with self.assertRaises(ValueError):
+                Visit(None, slug, mirror=mirror)
+
+    def test_mirror_replay_uses_the_same_jar_without_network_or_baseline_writes(self):
+        from tools.sitecheck import Packages
+        from tools.sitecheck.checks import fixtures_for, inspect
+        cache = Path(tempfile.gettempdir()) / "tachimanga-mf-build"
+        with sync_playwright() as pw, Packages(cache, [COMIX]) as packages:
+            browser = pw.webkit.launch(headless=True)
+            try:
+                for mirror in SITES[COMIX]["mirrors"]:
+                    data = inspect(browser, packages, COMIX, {}, fixtures_for(COMIX), mirror=mirror)
+                    self.assertTrue(all(step["status"] == "pass" for step in data["checks"].values()), data)
+            finally:
+                browser.close()
+
     def test_count_decreases_preserve_baseline_and_respect_sample_identity(self):
         from tools.sitecheck.checks import compare_count
         with tempfile.TemporaryDirectory() as temp:
@@ -151,6 +222,7 @@ class BrowserTests(unittest.TestCase):
             for n in (20, 20, 154):
                 self.assertEqual(measure("chapters", n, title)["previous"], 203)
             self.assertEqual(measure("chapters", 204, title)["status"], "pass")
+            compare_count(folder, "chapters", title, {"status": "pass", "count": 500}, remember=False)
             self.assertEqual(measure("chapters", 20, title)["previous"], 204)
             self.assertEqual(measure("reader", 80, original)["status"], "pass")
             self.assertEqual(measure("reader", 64, original)["reason"], "count_drop")
@@ -170,8 +242,12 @@ class BrowserTests(unittest.TestCase):
         self.assertIsNone(image_kind(b"<!doctype html>"))
         self.assertEqual(parser_error("requires access on the website").details["status"], "blocked")
         with tempfile.TemporaryDirectory() as folder, patch("tools.sitecheck.__main__.ROOT", Path(folder)):
+            all_sources = {slug: result()[FIRE] for slug in SITES}
+            complete = save({"mode": "offline", "sources": all_sources})
             path = save({"mode": "offline", "sources": result()})
-            save({"mode": "live", "sources": result(status="blocked")})
+            live = save({"mode": "live", "sources": result(status="blocked")})
+            self.assertEqual(len({complete, path, live}), 3)
+            self.assertEqual(json.loads(complete.read_bytes())["sources"], all_sources)
             self.assertEqual(json.loads(path.read_bytes())["sources"], result())
 
     def test_partial_and_misdirected_results(self):

@@ -14,7 +14,9 @@ After the one-time setup below, double-click **check.cmd**. It checks all five s
 | **review** | The parser may need a change. Reproduce the problem with a small test before releasing a fix. |
 | **skipped** | An earlier step prevented that check. |
 
-The most recent live and offline summaries are separate files in `build/sitecheck/`. Reports contain versions, status codes, counts, timings, image formats and optional local suggestions. They exclude website HTML, cookies, browsing history, media URLs and the model name. The folder is ignored by Git.
+The most recent live and offline summaries are separate files in `build/sitecheck/`. A check of one extension has its own file, such as `live-comixweb.json`, so it preserves the last full report. Reports contain versions, status codes, counts, timings, image formats and optional local suggestions. They exclude website HTML, cookies, browsing history, media URLs and the model name. The folder is ignored by Git.
+
+If the main Comix site times out or has a server outage during search, chapter loading or reading, the checker can test the other domains already supported by the extension. It stops on access blocks, rate limits and possible layout changes. A domain is recommended only when all five checks pass. The original failure stays in the report. To use a working domain, select it under **Comix domain** in the source settings. Your library stays in place.
 
 The first successful live sample establishes a local count for each title and chapter. Later checks flag a drop of 20% or more for review. A new release starts a separate page count. A blocked request, an offline test or a shorter list cannot replace a known higher count for the same sample. Only the counts and hashed sample paths are kept in `build/sitecheck/counts/`. If you confirm a site deliberately removed releases, you can reset that source by removing its count files.
 

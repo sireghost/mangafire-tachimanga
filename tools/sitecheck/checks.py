@@ -9,7 +9,7 @@ from time import monotonic
 
 from playwright.sync_api import Error as BrowserError, TimeoutError as BrowserTimeout
 
-from . import (COMIX, DISTRICT, DISTRICTS, FIRE, MERGE, RELEASES, ROOT, STAGES, TOON,
+from . import (COMIX, DISTRICT, DISTRICTS, FIRE, MERGE, RELEASES, ROOT, SITES, STAGES, TOON,
                Finding, require, search_path, valid_asset, valid_path)
 from .browser import Visit, sample_asset
 
@@ -24,7 +24,7 @@ TEST_PATHS = {
 }
 
 
-def compare_count(directory, stage, sample, row):
+def compare_count(directory, stage, sample, row, *, remember=True):
     """Track only counts for a fixed public title or a single exact release."""
     key = hashlib.sha256(sample.encode()).hexdigest()
     directory.mkdir(exist_ok=True, parents=True)
@@ -43,6 +43,8 @@ def compare_count(directory, stage, sample, row):
                 return
             if row["count"] <= previous:
                 return
+    if not remember:
+        return
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False) as out:
         json.dump({"key": key, "count": row["count"]}, out)
     os.replace(out.name, target)
@@ -115,7 +117,7 @@ def check_stage(result, stage, examine):
     return value
 
 
-def inspect(browser, packages, slug, shared, fixtures=None):
+def inspect(browser, packages, slug, shared, fixtures=None, *, mirror=None):
     offline = fixtures is not None
     path = (TEST_PATHS if offline else SAMPLES)[slug]
     stages = {name: {"status": "skipped"} for name in STAGES}
@@ -139,7 +141,7 @@ def inspect(browser, packages, slug, shared, fixtures=None):
             raise shared[key]
         return True, shared[key]
 
-    with Visit(browser, slug, fixtures, shared) as session:
+    with Visit(browser, slug, fixtures, shared, mirror) as session:
         def search():
             session.open("catalog", search_path(slug))
             items = session.read(packages, slug, "catalog", path)["items"]
@@ -165,7 +167,8 @@ def inspect(browser, packages, slug, shared, fixtures=None):
             value = check_stage(stages, stage, examine)
             if value and not offline and stage in ("chapters", "reader"):
                 identity = path if stage == "chapters" else series[0]
-                compare_count(ROOT / "build/sitecheck/counts" / slug, stage, identity, stages[stage])
+                compare_count(ROOT / "build/sitecheck/counts" / slug, stage, identity, stages[stage],
+                              remember=mirror is None)
             if stages[stage]["status"] == "review":
                 stages[stage]["elements"] = session.evidence()
             return value
@@ -183,3 +186,30 @@ def inspect(browser, packages, slug, shared, fixtures=None):
                 if first:
                     run("image", lambda: asset(first, True))
     return report
+
+
+def connection_issue(checks):
+    """Only try another configured domain for a connection failure or server outage."""
+    if any(row["status"] in ("review", "blocked") for row in checks.values()):
+        return False
+    return any(checks[stage].get("reason") in ("network", "timeout", "server") and
+               checks[stage]["status"] == "unverified" for stage in ("search", "chapters", "reader"))
+
+
+def check_source(browser, packages, slug, shared, offline):
+    """Keep the original result. Recommend a mirror only if all five steps work."""
+    result = inspect(browser, packages, slug, shared, fixtures_for(slug) if offline else None)
+    if offline or slug != COMIX or not connection_issue(result["checks"]):
+        return result
+    result["mirrors"] = {}
+    for mirror in SITES[COMIX]["mirrors"]:
+        # A fresh context isolates cookies. Never forward a user search or library data.
+        checks = inspect(browser, packages, slug, {}, mirror=mirror)["checks"]
+        domain = mirror.removeprefix("https://")
+        result["mirrors"][domain] = checks
+        if all(checks[key]["status"] == "pass" for key in STAGES):
+            result["working_mirror"] = domain
+            break
+        if not connection_issue(checks):
+            break
+    return result

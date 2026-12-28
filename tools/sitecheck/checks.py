@@ -1,6 +1,10 @@
 """Walk a known public search through the chapter list and one reader."""
 
+import hashlib
 import http.client
+import json
+import os
+import tempfile
 from time import monotonic
 
 from playwright.sync_api import Error as BrowserError, TimeoutError as BrowserTimeout
@@ -18,6 +22,30 @@ TEST_PATHS = {
     FIRE: "/title/abc-example", COMIX: "/title/bb1-ocean",
     DISTRICT: "/series/river/", MERGE: "/series/river/", TOON: "/webtoon/winter-traveler/",
 }
+
+
+def compare_count(directory, stage, sample, row):
+    """Track only counts for a fixed public title or a single exact release."""
+    key = hashlib.sha256(sample.encode()).hexdigest()
+    directory.mkdir(exist_ok=True, parents=True)
+    target = directory / (stage + ".json")
+    try:
+        saved = json.loads(target.read_bytes())
+    except (FileNotFoundError, ValueError):
+        saved = None
+    if isinstance(saved, dict) and saved.get("key") == key:
+        previous = saved.get("count")
+        if type(previous) is int and 0 < previous <= 100000:
+            if row["count"] * 5 <= previous * 4:
+                # Preserve the last complete baseline through repeated failures.
+                # A genuine publication change still warrants a manual check.
+                row.update(status="review", reason="count_drop", previous=previous)
+                return
+            if row["count"] <= previous:
+                return
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False) as out:
+        json.dump({"key": key, "count": row["count"]}, out)
+    os.replace(out.name, target)
 
 
 def fixtures_for(slug):
@@ -135,6 +163,9 @@ def inspect(browser, packages, slug, shared, fixtures=None):
 
         def run(stage, examine):
             value = check_stage(stages, stage, examine)
+            if value and not offline and stage in ("chapters", "reader"):
+                identity = path if stage == "chapters" else series[0]
+                compare_count(ROOT / "build/sitecheck/counts" / slug, stage, identity, stages[stage])
             if stages[stage]["status"] == "review":
                 stages[stage]["elements"] = session.evidence()
             return value

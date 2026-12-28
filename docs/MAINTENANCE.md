@@ -16,6 +16,8 @@ After the one-time setup below, double-click **check.cmd**. It checks all five s
 
 The most recent live and offline summaries are separate files in `build/sitecheck/`. Reports contain versions, status codes, counts, timings, image formats and optional local suggestions. They exclude website HTML, cookies, browsing history, media URLs and the model name. The folder is ignored by Git.
 
+The first successful live sample establishes a local count for each title and chapter. Later checks flag a drop of 20% or more for review. A new release starts a separate page count. A blocked request, an offline test or a shorter list cannot replace a known higher count for the same sample. Only the counts and hashed sample paths are kept in `build/sitecheck/counts/`. If you confirm a site deliberately removed releases, you can reset that source by removing its count files.
+
 ## What gets tested
 
 The checker verifies each JAR against [the release inventory](../sources/releases.json) and asks the compiled package for its WebView scripts. It opens a fresh phone-sized WebKit session with a fixed, non-explicit public search. It follows only the designated title and one chapter. It checks the chapter links, cover, page list and one reader image. A missing sample stays unverified to avoid opening a different title.

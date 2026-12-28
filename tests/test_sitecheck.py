@@ -134,6 +134,31 @@ except ImportError:
 
 @unittest.skipUnless(sync_playwright, "Use the site check environment for browser tests")
 class BrowserTests(unittest.TestCase):
+    def test_count_decreases_preserve_baseline_and_respect_sample_identity(self):
+        from tools.sitecheck.checks import compare_count
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+
+            def measure(stage, count, sample):
+                row = {"status": "pass", "count": count}
+                compare_count(folder, stage, sample, row)
+                return row
+
+            title = "/series/known/"
+            original = title + "chapter-1/"
+            self.assertEqual(measure("chapters", 203, title)["status"], "pass")
+            self.assertEqual(measure("chapters", 202, title)["status"], "pass")
+            for n in (20, 20, 154):
+                self.assertEqual(measure("chapters", n, title)["previous"], 203)
+            self.assertEqual(measure("chapters", 204, title)["status"], "pass")
+            self.assertEqual(measure("chapters", 20, title)["previous"], 204)
+            self.assertEqual(measure("reader", 80, original)["status"], "pass")
+            self.assertEqual(measure("reader", 64, original)["reason"], "count_drop")
+            self.assertEqual(measure("reader", 3, title + "chapter-2/")["status"], "pass")
+            for file in folder.iterdir():
+                self.assertNotIn(title, file.read_text(encoding="utf-8"))
+            self.assertEqual(measure("chapters", 3, "/series/other/")["status"], "pass")
+
     def test_classification(self):
         from tools.sitecheck.__main__ import exit_code, save
         from tools.sitecheck.browser import image_kind, parser_error, PIXEL

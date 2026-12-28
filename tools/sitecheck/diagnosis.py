@@ -10,7 +10,7 @@ from . import COMIX, DISTRICTS, FIRE, SITES, STAGES
 
 REASONS = {
     "parser", "incomplete", "mode_difference", "series_identity", "credits", "chapter_links",
-    "duplicate_chapters", "duplicate_images", "catalog_cover", "image_address", "layout",
+    "duplicate_chapters", "duplicate_images", "catalog_cover", "image_address", "layout", "count_drop",
 }
 SIGNALS = (
     "h1", "a[href]", "img[src]", "img[data-src]", "img[srcset]", "img[data-srcset]",
@@ -54,8 +54,13 @@ def cases_for(results):
                 readers.append("District.kt")
             if stage in ("reader", "cover", "image"):
                 readers.append("ResponsiveImages.js")
-            yield dict(source=slug, stage=stage, reason=row["reason"], readers=readers,
-                       counts={k: v for k, v in counts.items() if type(v) is int and 0 < v <= 10000})
+            evidence = dict(source=slug, stage=stage, reason=row["reason"], readers=readers,
+                            counts={k: v for k, v in counts.items() if type(v) is int and 0 < v <= 10000})
+            if row["reason"] == "count_drop":
+                for key in ("count", "previous"):
+                    if type(row.get(key)) is int and 0 < row[key] <= 100000:
+                        evidence[key] = row[key]
+            yield evidence
 
 
 def local_api(path, body=None):

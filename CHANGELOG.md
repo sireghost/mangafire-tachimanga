@@ -1,5 +1,15 @@
 # Changelog
 
+## Website compatibility · 28 December 2026
+
+Refresh **Browse → Extensions** and tap **Update**. The new fallback rules run on the phone and keep existing settings, library addresses and edition choices.
+
+- **MangaFire Web 1.6.16** recognizes absolute title links, numbered chapter links with a changed class and numbered reader images inside page slots. It can recover a missing poster from site metadata.
+- **Comix Web 1.6.8** can recover title and cover information when the usual page elements move. It recognizes alternate chapter links and page counts while preserving group labels and release order.
+- **MangaDistrict Web 1.6.21, MangaDistrict Merge 1.6.7 and ToonGod Web 1.6.8** recognize linked catalog headings, additional chapter count formats and numbered images after layout changes. A partial list such as 4 of 6 still needs all six releases.
+- All five sources recognize additional image attributes used for lazy loading. The reader still accepts images only from approved hosts.
+- A separate [Windows site check](docs/MAINTENANCE.md) can test the signed packages on demand. Optional local Gemma suggestions require review.
+
 ## Reader and cover update · 27 December 2026
 
 The same store URL now points to a single release for all five extensions. **Browse → Extensions → Update** still works for each extension individually.

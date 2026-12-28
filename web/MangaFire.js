@@ -74,7 +74,8 @@ function makeMangaFireReader(options) {
         if (nav.current !== (options.page || 1) && !/^0\b/.test(summary))
             return wait('catalog page ' + (options.page || 1));
         const results = new Map();
-        for (const card of all('a[href^="/title/"]', root)) {
+        for (const card of all('a[href^="/title/"], a[href^="https://mangafire.to/title/"]', root)) {
+            if (card.origin && card.origin !== location.origin) continue;
             const url = card.pathname.replace(/\/$/, '');
             if (!/^\/title\/[^/]+\/?$/.test(url)) continue;
             const title = txt('.manga-row__title, .manga-card__title, .card__title, [class$="__title"]', card)
@@ -111,9 +112,14 @@ function makeMangaFireReader(options) {
                 .filter(name => name !== title);
             if (aliases.length) description.push('Alternative titles\n' + aliases.join('\n'));
         }
+        let art = cover(hero);
+        if (!art) {
+            const meta = asset(attr(one('meta[property="og:image"]'), 'content'));
+            if (meta && /^\/images\/poster\//i.test(meta.pathname)) art = {url: meta, poster: true};
+        }
         return {
             url: location.pathname, title,
-            cover: highResolutionCover(cover(hero)),
+            cover: highResolutionCover(art),
             author: credits('authors'), artist: credits('artists'),
             status: label(one('.badge__dot', hero)?.parentElement),
             badges: all('.hero__badges .badge', hero).map(label),
@@ -169,7 +175,11 @@ function makeMangaFireReader(options) {
         return releases.filter(row => !hidden.has(row)).map(row => chosen.get(row) || row);
     }
 
-    const rowLinks = () => all('.chapters .chapter a.chapter__num').map(a => attr(a, 'href')).join('|');
+    // Keep the chapter label as a second way to identify a renamed link.
+    // A row can also contain discussion and other navigation links.
+    const releaseLinks = section => all('.chapter a[href*="/chapter/"]', section)
+        .filter(link => link.classList.contains('chapter__num') || one('.chapter__label', link));
+    const rowLinks = () => releaseLinks(one('.chapters')).map(a => attr(a, 'href')).join('|');
     function chooseFilter(button, key, target, restoring = false) {
         const language = key === 'language';
         const current = txt('.dropdown__value', button) || attr(button, 'aria-label').split(':').pop().trim();
@@ -266,7 +276,7 @@ function makeMangaFireReader(options) {
         if (oldestFirst !== null && oldestFirst !== ascending)
             return finish(error('The chapter sort order changed. Refresh the list and try again.'));
         oldestFirst = ascending;
-        const rows = all('.chapter a.chapter__num[href*="/chapter/"]', section);
+        const rows = releaseLinks(section);
         if (!rows.length) {
             if (!chapters.size && empty) return finish(done({ info, chapters: [] }));
             return wait(progress, 65);
@@ -383,10 +393,13 @@ function makeMangaFireReader(options) {
             if (match || buttons.length !== total || attr(firstControl, 'data-label') || countMatch) return match;
             return buttons[n - 1];
         };
-        for (const image of root.querySelectorAll('img.reader-page__image')) {
+        for (const image of root.querySelectorAll('img.reader-page__image, .reader-page img[alt^="Page "]')) {
+            if (image.closest('noscript, [hidden], .ad, .ads')) continue;
+            if (!image.classList.contains('reader-page__image') && !/^Page \d+$/.test(attr(image, 'alt'))) continue;
             const index = Number((attr(image, 'alt').match(/Page\s+(\d+)/i) || [])[1]);
             if (!(index >= 1 && index <= total) || readerPages.images.has(index)) continue;
-            const url = asset(attr(image, 'data-original')) || asset(attr(image, 'data-src')) ||
+            const url = asset(attr(image, 'data-original')) || asset(attr(image, 'data-original-src')) ||
+                asset(attr(image, 'data-src')) ||
                 asset(attr(image, 'data-lazy-src')) || responsiveImage(image, asset)?.url ||
                 asset(image.currentSrc) || asset(attr(image, 'src'));
             if (url) readerPages.images.set(index, url.href);

@@ -1,6 +1,6 @@
 # Building and testing the extensions
 
-[Store and installation](../README.md) · [Changelog](../CHANGELOG.md)
+[Store and installation](../README.md) · [Changelog](../CHANGELOG.md) · [Live checks and local diagnosis](MAINTENANCE.md)
 
 ## Test the current signed files
 

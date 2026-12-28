@@ -79,6 +79,22 @@ test('catalog chooses the largest MangaFire poster from srcset', () => {
     assert.deepEqual(run().items, [{ url: series, title: 'Example', cover: poster }]);
 });
 
+test('MangaFire accepts same-site absolute cards and alternative lazy poster attributes', () => {
+    const root = 'https://mfcdn.nl/images/poster/';
+    for (const key of ['data-lazy-srcset', 'data-original-srcset']) {
+        const cards = ['https://other.invalid', base, 'https://mangafire.to@other.invalid'].map((origin, i) =>
+            '<a href="' + origin + series + '" title="Card ' + i + '"><img src="/placeholder.png" ' +
+            key + '="' + root + 'tiny.jpg 1x, ' + posterThumb + ' 2x, https://bad.invalid/ad.jpg 3x"></a>');
+        const page = fixture('<div class="results">' + cards.join('') + '</div>', {action: 'catalog'});
+        assert.deepEqual(page.run().items, [{url: series, title: 'Card 1', cover: poster}]);
+    }
+    const meta = url => fixture('<meta property="og:image" content="' + url + '">' +
+        '<div class="hero"><h1>Example</h1></div>', {chapters: false}).run().info.cover;
+    assert.equal(meta(posterThumb), poster);
+    assert.equal(meta('https://other.invalid/images/poster/example.webp'), '');
+    assert.equal(meta('/images/logo.png'), '');
+});
+
 test('a responsive poster wins over the small browser fallback even without an @ suffix', () => {
     const root = 'https://mfcdn.nl/images/poster/';
     const low = root + 'tiny.webp', high = root + 'large.webp';
@@ -197,6 +213,19 @@ function library(count, previous = [], { busy, urlFor = i => series + '/chapter/
     setPage(1);
     return { ...f, visited, list, setPage };
 }
+
+test('a renamed chapter anchor keeps every release and ignores unrelated links', () => {
+    const page = library(5, [], {busy: false});
+    const rows = page.document.querySelectorAll('.chapter');
+    const second = rows[1].querySelector('a');
+    second.className = 'new-primary-link';
+    const extra = page.document.createElement('a');
+    extra.href = series + '/chapter/unrelated';
+    extra.textContent = 'Discussion';
+    rows[1].prepend(extra);
+    assert.deepEqual(page.run().chapters.map(row => row.url),
+        Array.from({length: 5}, (_, i) => series + '/chapter/x' + i));
+});
 
 test('2,455 chapter releases across 123 pages arrive once and in source order', () => {
     const fixture = library(2455);
@@ -479,6 +508,13 @@ test('an unfinished partial first page cannot replace a known multi-page library
 
 
 const img = i => 'https://o48.mfcdn1.xyz/mf/page-' + i + '.webp';
+test('MangaFire recognizes a renamed image inside a numbered reader slot only', () => {
+    const page = fixture('<div class="reader"><button class="reader-progress__segment" ' +
+        'aria-label="Page 1 of 1"></button><img alt="Page 1" src="' + img('ad') + '">' +
+        '<div class="reader-page"><img alt="Page 1" class="new-image" ' +
+        'data-original-src="' + img(1) + '"></div></div>', {action: 'reader'});
+    assert.deepEqual(page.run().pages, [img(1)]);
+});
 function lazyReader(length, radius = 4, bridge = source) {
     const f = fixture('<main class="reader"><div id="images"></div><div id="progress"></div></main>', { action: 'reader' }, bridge);
     function show(page, range = radius) {

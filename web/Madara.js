@@ -64,7 +64,8 @@ function makeSiteReader(options, dom) {
         if (current && current !== options.page) return wait('catalog page ' + options.page);
         const rows = new Map();
         for (const card of all('.page-item-detail, .c-tabs-item__content')) {
-            const link = one('.post-title a[href]', card) || one('.item-thumb a[href], .tab-thumb a[href]', card);
+            const link = one('.post-title a[href], a.post-title[href]', card) ||
+                one('.item-thumb a[href], .tab-thumb a[href], a.item-thumb[href], a.tab-thumb[href]', card);
             const url = path(link);
             if (!series(url)) continue;
             const pic = all('.item-thumb img, .tab-thumb img', card).find(el => !el.closest('noscript')) || one('img', card);
@@ -141,12 +142,15 @@ function makeSiteReader(options, dom) {
         const header = txt('.mtp-count', list);
         const fields = !header && !chapterCounter?.isConnected ? credits(document) : null;
         const count = (header || fields?.chapters || (chapterCounter?.isConnected ? text(chapterCounter) : '')).replace(/,/g, '');
-        const advertised = /^(\d+)(?:\s+(?:chapters?|releases?))?$/i.exec(count);
+        // A visible range can be smaller than the full list. Read the total,
+        // including when the site only supplies a parenthesized count.
+        const advertised = /^(?:(?:showing\s+)?(?:\d+\s*(?:[-–—]|to)\s*)?\d+\s*(?:of|\/)\s*)?(\d+)(?:\s+(?:chapters?|releases?))?$/i.exec(count)
+            || /^(?:chapters?|releases?)\s*\((\d+)\)$/i.exec(count);
         let byVolume = 0;
         for (const node of list.querySelectorAll('.mtp-ch-list[data-count]'))
             byVolume += Number(attr(node, 'data-count')) || 0;
         const expected = Math.max(byVolume, Number(advertised?.[1]) || 0);
-        const nodes = list.querySelectorAll('.mtp-ch, li.wp-manga-chapter');
+        const nodes = list.querySelectorAll('.mtp-ch, .wp-manga-chapter');
         const incomplete = size => wait('chapter list (' + size + ' of ' + expected + ')', 200);
         // During loading there is no need to read each link, date and group
         // until there are enough rows. Check the unique count again afterward.
@@ -163,7 +167,7 @@ function makeSiteReader(options, dom) {
         if (!details) return wait('details');
         const releases = new Map();
         for (const row of nodes) {
-            const link = one('a.mtp-ch-a, a[href]', row);
+            const link = one('a.mtp-ch-a[href]', row) || one('a[href]', row);
             const url = path(link);
             if (!url.startsWith(details.url)) return wait('chapter links');
             const rest = url.slice(details.url.length);
@@ -203,10 +207,10 @@ function makeSiteReader(options, dom) {
     }
 
     function reader() {
-        const root = one('.reading-content');
+        const root = one('.reading-content') || one('#reading-content');
         if (!root || attr(root, 'aria-busy') === 'true') return wait('reader');
         const pages = [];
-        for (const img of root.querySelectorAll('.page-break, .page-break img, img.wp-manga-chapter-img')) {
+        for (const img of root.querySelectorAll('.page-break, .page-break img, img.wp-manga-chapter-img, img[id^="image-"]')) {
             if (img.closest('noscript, .ads, .ad, [hidden]') || attr(img, 'id') === 'image-99999') continue;
             if (img.tagName !== 'IMG') {
                 // A trailing page slot may be present before its image element.
@@ -214,10 +218,12 @@ function makeSiteReader(options, dom) {
                     return wait('page ' + (pages.length + 1));
                 continue;
             }
+            const id = /^image-(\d+)$/.exec(attr(img, 'id'));
+            if (!id && !img.classList.contains('wp-manga-chapter-img') && !img.closest('.page-break')) continue;
             const src = image(img);
+            if (src === null) return error('Unrecognized page address on page ' + (pages.length + 1) + '.');
             if (!src) return wait('page ' + (pages.length + 1));
             if (/\/assets\/publication\/media\/image\//.test(src)) continue;
-            const id = /^image-(\d+)$/.exec(attr(img, 'id'));
             if (id && Number(id[1]) !== pages.length) return wait('complete page sequence');
             pages.push(src);
         }

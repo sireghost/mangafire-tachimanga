@@ -1,12 +1,13 @@
 // Responsive image candidates can be larger than the preview WebKit selects
 // for a small card. Keep the site's source order and validate every address.
+const imageSets = ['data-srcset', 'data-lazy-srcset', 'data-original-srcset', 'srcset'];
 function responsiveImage(img, accept, largest) {
     'use strict';
     const picture = img.parentElement?.tagName === 'PICTURE' && img.parentElement;
-    if (!picture && !img.hasAttribute('srcset') && !img.hasAttribute('data-srcset')) return null;
+    if (!picture && !imageSets.some(key => img.hasAttribute(key))) return null;
 
     function choose(element) {
-        for (const key of ['data-srcset', 'srcset']) {
+        for (const key of imageSets) {
             const entries = element.getAttribute(key)?.trim();
             if (!entries) continue;
             let best = null;

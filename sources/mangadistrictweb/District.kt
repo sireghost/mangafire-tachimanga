@@ -120,7 +120,7 @@ private fun String.plainSlug(start: Int): Boolean {
 }
 
 private val srcsetEntry = Regex("""(?:^|,\s*)(\S+)\s+(\d+(?:\.\d+)?)[wx]\s*(?=,|$)""")
-private val SRCSETS = arrayOf("data-srcset", "srcset")
+private val SRCSETS = arrayOf("data-srcset", "data-lazy-srcset", "data-original-srcset", "srcset")
 private val ORIGINALS = arrayOf("data-mature-static", "data-original", "data-original-src")
 private val DIRECT = arrayOf("data-src", "data-lazy-src", "data-original", "data-original-src", "data-mature-static", "data-default-src")
 private val pictureTypes = setOf("image/webp", "image/png", "image/jpeg", "image/jpg", "image/gif", "image/avif")
@@ -181,7 +181,8 @@ private fun Element.picture(fullCover: Boolean? = null): String? {
 }
 
 private val NON_LETTER = Regex("[^a-z]")
-private val TITLE_LINK = QueryParser.parse(".post-title a[href]")
+private val TITLE_LINK = QueryParser.parse(".post-title a[href], a.post-title[href]")
+private val THUMB_LINK = QueryParser.parse(".item-thumb a[href], .tab-thumb a[href], a.item-thumb[href], a.tab-thumb[href]")
 private val PHOTO = QueryParser.parse(".item-thumb img, .tab-thumb img")
 private val CARD_ROWS = QueryParser.parse(".page-item-detail, .c-tabs-item__content")
 private val PAGINATION = QueryParser.parse(".wp-pagenavi a[href], .pagination a[href], .nav-links a[href]")
@@ -201,8 +202,9 @@ private val META_COVER = QueryParser.parse("meta[property=og:image]")
 private val DETAIL_COVER = QueryParser.parse(".mtp-cover img, .summary_image img")
 private val GENRES = QueryParser.parse(".mtp-genres .mtp-chip, .genres-content a")
 private val CHAPTER_LIST = QueryParser.parse("#mtp-chapters, .listing-chapters_wrap, .page-content-listing")
-private val CHAPTER_ROWS = QueryParser.parse(".mtp-ch, li.wp-manga-chapter")
-private val CHAPTER_LINK = QueryParser.parse("a.mtp-ch-a, a[href]")
+private val CHAPTER_ROWS = QueryParser.parse(".mtp-ch, .wp-manga-chapter")
+private val CHAPTER_LINK = QueryParser.parse("a.mtp-ch-a[href]")
+private val OTHER_LINK = QueryParser.parse("a[href]")
 private val CHAPTER_TITLE = QueryParser.parse(".mtp-ch-nm")
 private val CHAPTER_TIME = QueryParser.parse("time")
 private val CHAPTER_DATE_LINK = QueryParser.parse(".chapter-release-date a")
@@ -210,8 +212,9 @@ private val CHAPTER_DATE_TEXT = QueryParser.parse(".chapter-release-date, time")
 private val CHAPTER_GROUP = QueryParser.parse(".chapter-scanlator, .mtp-ch-group, .chapter-translator")
 private val VOLUME_LIST = QueryParser.parse(".mtp-ch-list[data-count]")
 private val READER_ROOT = QueryParser.parse(".reading-content")
+private val READER_SLOT = QueryParser.parse(".page-break")
 private val OMIT_READER = QueryParser.parse("noscript, .ads, .ad, [hidden]")
-private val READER_IMAGES = QueryParser.parse(".page-break, .page-break img, img.wp-manga-chapter-img")
+private val READER_IMAGES = QueryParser.parse(".page-break, .page-break img, img.wp-manga-chapter-img, img[id^=image-]")
 private val READER_CONTENT = QueryParser.parse("img, .ads, .ad, [hidden], noscript")
 private val SINGLE_PAGER = QueryParser.parse("#single-pager")
 private val PAGER_OPTIONS = QueryParser.parse("option")
@@ -245,7 +248,7 @@ private fun catalog(doc: Document, page: Int, fullCovers: Boolean): JSONObject {
         throw IOException("MangaDistrict returned page $actual instead of page $page. Refresh the catalog and try again.")
     val items = linkedMapOf<String, JSONObject>()
     for (row in doc.select(CARD_ROWS)) {
-        val link = row.selectFirst(TITLE_LINK) ?: row.selectFirst(".item-thumb a[href], .tab-thumb a[href]") ?: continue
+        val link = row.selectFirst(TITLE_LINK) ?: row.selectFirst(THUMB_LINK) ?: continue
         val url = link.seriesLink()
         val path = titlePath(url) ?: continue
         if (chapterPath(url) != null) continue
@@ -272,6 +275,9 @@ private fun catalog(doc: Document, page: Int, fullCovers: Boolean): JSONObject {
     }
     return JSONObject().put("items", JSONArray(items.values.toList())).put("next", next && items.isNotEmpty())
 }
+
+private val releaseRange = Regex("""(?i)(?:showing\s+)?(?:\d+\s*(?:[-–—]|to)\s*)?\d+\s*(?:of|/)\s*(\d+)(?:\s+(?:chapters?|releases?))?""")
+private val releaseLabel = Regex("""(?i)(?:chapters?|releases?)\s*\((\d+)\)""")
 
 private fun series(doc: Document, requestPath: String, fetchChapters: Boolean, fullCovers: Boolean, savedCount: Int): JSONObject {
     val path = titlePath(requestPath) ?: throw IOException("Invalid series address.")
@@ -311,7 +317,7 @@ private fun series(doc: Document, requestPath: String, fetchChapters: Boolean, f
     // Compile the recurring selectors once per document. Some series have
     // hundreds of releases and several library refreshes may run together.
     for (row in list.select(CHAPTER_ROWS)) {
-        val link = row.selectFirst(CHAPTER_LINK) ?: incomplete()
+        val link = row.selectFirst(CHAPTER_LINK) ?: row.selectFirst(OTHER_LINK) ?: incomplete()
         val chapter = chapterPath(link.seriesLink(), path) ?: incomplete()
         val name = link.selectFirst(CHAPTER_TITLE)?.text().orEmpty().ifBlank { link.text() }
         if (name.isBlank()) incomplete()
@@ -321,8 +327,9 @@ private fun series(doc: Document, requestPath: String, fetchChapters: Boolean, f
         val scanlator = row.selectFirst(CHAPTER_GROUP)?.text().orEmpty()
         releases[chapter] = ChapterData(chapter, name, date, scanlator)
     }
-    val header = list.value(".mtp-count").ifBlank { credits["chapters"].orEmpty() }
-        .replace(",", "").substringBefore(' ').toIntOrNull()
+    val count = list.value(".mtp-count").ifBlank { credits["chapters"].orEmpty() }.replace(",", "")
+    val header = (releaseRange.matchEntire(count) ?: releaseLabel.matchEntire(count))
+        ?.groupValues?.get(1)?.toIntOrNull() ?: count.substringBefore(' ').toIntOrNull()
     val volumes = list.select(VOLUME_LIST).mapNotNull { it.attr("data-count").toIntOrNull() }
     val total = if (volumes.isEmpty()) header else maxOf(header ?: 0, volumes.sum())
     if (total != null && total > releases.size || (total == null || total == 0) && releases.size in 1 until savedCount ||
@@ -342,7 +349,8 @@ private fun series(doc: Document, requestPath: String, fetchChapters: Boolean, f
 }
 
 private fun reader(doc: Document): JSONObject {
-    val root = doc.selectFirst(READER_ROOT) ?: throw IOException("No reader found. Try opening the chapter in WebView.")
+    val root = doc.selectFirst(READER_ROOT) ?: doc.getElementById("reading-content")
+        ?: throw IOException("No reader found. Try opening the chapter in WebView.")
     if (root.attr("aria-busy") == "true") throw IOException("MangaDistrict is still loading this chapter. Please retry.")
     val pages = JSONArray()
     for (img in root.select(READER_IMAGES)) {
@@ -352,10 +360,11 @@ private fun reader(doc: Document): JSONObject {
                 throw IOException("Missing image on page ${pages.length() + 1}. Please retry.")
             continue
         }
+        val number = img.id().takeIf { it.startsWith("image-") }?.removePrefix("image-")?.toIntOrNull()
+        if (number == null && !img.hasClass("wp-manga-chapter-img") && img.closest(READER_SLOT) == null) continue
         val url = img.picture().orEmpty()
         if (url.contains("/assets/publication/media/image/")) continue
         if (url.isBlank()) throw IOException("Missing image on page ${pages.length() + 1}. Please retry.")
-        val number = img.id().takeIf { it.startsWith("image-") }?.removePrefix("image-")?.toIntOrNull()
         if (number != null && number != pages.length())
             throw IOException("MangaDistrict returned an incomplete sequence of pages. Please retry.")
         pages.put(url)

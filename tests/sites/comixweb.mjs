@@ -9,6 +9,41 @@ const reader = series + '/1004-chapter-7';
 const html = name => fixture('comix', name);
 const numbers = n => Array.from({length: n}, (_, i) => i + 1);
 
+test('Comix keeps the series title and validated cover if poster classes change', () => {
+    const page = html('series').replace('mpage__title', 'new-title').replace('mpage__poster', 'new-poster');
+    const view = open('series', page, series);
+    view.document.head.innerHTML += '<meta property="og:image" content="/images/covers/bb/11/ocean@280.jpg">';
+    assert.equal(view.step().info.cover, 'https://comix.li/images/covers/bb/11/ocean.jpg');
+    const unrelated = open('series', page.replace('class="mpage"', 'class="other"'), series);
+    assert.equal(unrelated.step().state, 'wait');
+});
+
+test('Comix tries validated lazy alternatives inside numbered slots when reader markup changes', () => {
+    const page = open('reader', html('reader'), reader);
+    const node = page.document.querySelector('img.rpage-page__img');
+    node.className = 'new-image';
+    node.setAttribute('data-src', 'https://bad.invalid/hi/unrelated');
+    node.setAttribute('data-lazy-srcset', 'https://abc.example.site/hi/small 1x, ' +
+        'https://abc.example.site/hi/full 2x, https://other.invalid/unrelated 3x');
+    assert.equal(page.step().pages[0], 'https://abc.example.site/hi/full');
+});
+
+test('Comix rejects unsupported image hosts without waiting for a navigation timeout', () => {
+    const view = open('reader', html('reader').replace('abc.example.site', 'cdn.invalid'), reader);
+    const result = view.step();
+    assert.equal(result.state, 'error');
+    assert.match(result.message, /page 1/);
+});
+
+test('a changed primary link and count format preserve Comix groups and reject a partial page', () => {
+    const changed = html('series').replaceAll('mchap-row__primary', 'new-link').replace('1 to 4 of 4', '1–4 / 4');
+    const result = open('series', changed, series).step();
+    assert.equal(result.chapters.length, 4);
+    assert.equal(result.chapters[1].scanlator, 'Example Press');
+    assert.equal(result.chapters[1].official, true);
+    assert.equal(open('series', changed.replace('1–4 / 4', '1–4 / 9'), series).step().state, 'wait');
+});
+
 test('Comix honors picture sources, explicit originals and smaller covers', () => {
     const low = '/images/covers/aa/low.jpg';
     const high = '/images/covers/aa/high.jpg';

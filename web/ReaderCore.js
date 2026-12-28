@@ -29,17 +29,19 @@ function createWebReader(options) {
         const url = resolve(raw);
         if (!url || url.pathname === '/' ||
             /\/(?:blank|loading|transparent|placeholder)\.(?:png|gif|webp|svg|jpe?g)$/i.test(url.pathname)) return '';
-        // Skip a bad cover candidate while a valid alternative is still available.
-        // Reader addresses are checked by the source before returning any pages.
-        if (cover) {
-            if (options.series === 'series' && !/(^|\.)mangadistrict\.com$/.test(url.hostname)) return '';
-            if (options.series === 'webtoon' && !/(^|\.)(toongod\.org|tngcdn\.com)$/.test(url.hostname)) return '';
-            if (options.series === 'title' && (!options.origins.includes(url.origin) ||
-                !url.pathname.startsWith('/images/covers/'))) return '';
+        // Skip bad candidates while a valid alternative is still available.
+        // Keep these checks aligned with imageUrl in Mapping.kt, which also
+        // validates the final list before the host receives any pages.
+        if (options.series === 'series' && !/(^|\.)mangadistrict\.com$/.test(url.hostname)) return null;
+        if (options.series === 'webtoon' && !/(^|\.)(toongod\.org|tngcdn\.com)$/.test(url.hostname)) return null;
+        if (options.series === 'title') {
+            const allowed = cover ? options.origins.includes(url.origin) && url.pathname.startsWith('/images/covers/')
+                : /^[a-z0-9-]+\.[a-z0-9-]+\.site$/.test(url.hostname) && /^\/hi\/./.test(url.pathname);
+            if (!allowed) return null;
         }
         return url.href;
     };
-    const poster = raw => asset(raw, true);
+    const poster = raw => asset(raw, true) || '';
     const coverRank = url => {
         if (/(?:-full\.|\/full\/)/i.test(url)) return 3;
         if (/(?:@280|-\d+x\d+)(?=\.(?:jpe?g|png|webp)(?:[?#]|$))|\/thumbnail\//i.test(url)) return 1;
@@ -60,17 +62,26 @@ function createWebReader(options) {
     const image = (node, fullCover) => {
         if (!node) return '';
         const cover = fullCover !== undefined;
+        // A placeholder can still load. A rejected host with no other usable
+        // candidates needs a prompt error, not another navigation attempt.
+        let rejected = false;
+        const candidate = raw => {
+            const url = asset(raw, cover);
+            if (url === null) rejected = true;
+            return url;
+        };
         const first = names => {
             for (const name of names) {
-                const url = asset(attr(node, name), cover);
+                const url = candidate(attr(node, name));
                 if (url) return url;
             }
             return '';
         };
-        const sized = () => responsiveImage(node, raw => asset(raw, cover), fullCover !== false)?.url;
+        const sized = () => responsiveImage(node, candidate, fullCover !== false)?.url;
         if (fullCover) return first(originals) || sized() || first(direct) || poster(attr(node, 'src')) || poster(node.currentSrc);
         if (cover) return first(small) || sized() || poster(node.currentSrc);
-        return first(direct) || sized() || asset(attr(node, 'src'), false) || asset(node.currentSrc, false);
+        return first(direct) || sized() || candidate(attr(node, 'src')) || candidate(node.currentSrc) ||
+            (rejected ? null : '');
     };
     const site = makeSiteReader(options, {one, all, text, txt, attr, unique, wait, done, error, path, image, poster, betterCover});
     const started = Date.now();

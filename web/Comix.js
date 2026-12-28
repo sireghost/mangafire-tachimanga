@@ -1,7 +1,7 @@
 // Read the public Comix catalog, chapter navigator and image elements.
 function makeSiteReader(options, dom) {
     'use strict';
-    const {one, all, text, txt, attr, unique, wait, done, error, path, image, betterCover} = dom;
+    const {one, all, text, txt, attr, unique, wait, done, error, path, image, poster, betterCover} = dom;
     const seriesPath = value => /^\/title\/[^/?#]+\/?$/.test(value) ? value.replace(/\/$/, '') : '';
     const enabled = el => el && !el.disabled && attr(el, 'aria-disabled') !== 'true';
     const loading = (root, selector) => !root || attr(root, 'aria-busy') === 'true' ||
@@ -50,7 +50,7 @@ function makeSiteReader(options, dom) {
     }
 
     function details() {
-        const title = txt('h1.mpage__title');
+        const title = txt('h1.mpage__title') || txt('.mpage h1');
         if (!title || !currentPath) return null;
         const authors = [], artists = [], genres = [];
         for (const row of all('.mpage__credit')) {
@@ -72,7 +72,8 @@ function makeSiteReader(options, dom) {
             if (names.length) description.push('Alternative titles\n' + names.join('\n'));
         }
         return {
-            url: currentPath, title, cover: fullCover(cover(one('.mpage__poster img'))),
+            url: currentPath, title, cover: fullCover(cover(one('.mpage__poster img')) ||
+                poster(attr(one('meta[property="og:image"]'), 'content'))),
             description: description.join('\n\n'), status: txt('.mpage__badge--status'), incomplete: !!incomplete,
             author: unique(authors).join(', '), artist: unique(artists).join(', '), genres: unique(genres).join(', ')
         };
@@ -95,8 +96,14 @@ function makeSiteReader(options, dom) {
     const chapters = [], seen = new Set();
     let activeSort = null, originalGroup = '', pending = null, askedAt = null, changedAt = null;
     let beforeGroup = null;
-    const releaseLinks = section => all('.mchap-list .mchap-row__primary', section)
-        .map(link => attr(link, 'href')).join('|');
+    function primaryLink(row) {
+        const link = one('a.mchap-row__primary[href]', row);
+        if (link) return link;
+        const choices = all('a[href]', row).filter(a => one('.mchap-row__ch, .mchap-row__vol', a));
+        return choices.length === 1 ? choices[0] : null;
+    }
+    const releaseLinks = section => all('.mchap-list .mchap-row', section)
+        .map(row => attr(primaryLink(row), 'href')).join('|');
     // A site preference may hide all other releases. Only change the real
     // group menu, then restore the original selection before returning.
     function chooseGroup(section, target, restoring) {
@@ -191,13 +198,13 @@ function makeSiteReader(options, dom) {
         const nav = pager(section);
         const rows = all('.mchap-list .mchap-row', section);
         if (nav.current !== expected || !rows.length) return wait(progress, 85);
-        const first = path(one('.mchap-row__primary', rows[0]));
+        const first = path(primaryLink(rows[0]));
         if (!first || first === lastFirst) return wait(progress, 85);
 
         // A page switch can update the buttons and the rows in separate renders.
         // Match the range and the unique links before advancing to the next page.
         const hint = txt('.mchap-foot__hint', section).replace(/,/g, '');
-        const range = /(\d+)\s*(?:to|[-–])\s*(\d+)\s+of\s+(\d+)/i.exec(hint);
+        const range = /(\d+)\s*(?:to|[-–—])\s*(\d+)\s*(?:of|\/)\s*(\d+)/i.exec(hint);
         if (range) {
             const [, from, to, total] = range.map(Number);
             if (from !== chapters.length + 1 || to !== chapters.length + rows.length || total < to ||
@@ -221,7 +228,7 @@ function makeSiteReader(options, dom) {
 
         const batch = [];
         for (const row of rows) {
-            const link = one('a.mchap-row__primary[href]', row);
+            const link = primaryLink(row);
             const url = path(link).replace(/\/$/, '');
             if (!url.startsWith(currentPath + '/') || !/^\d[^/]*$/.test(url.slice(currentPath.length + 1)))
                 return error('Unrecognized Comix chapter link on page ' + expected + '.');
@@ -302,14 +309,16 @@ function makeSiteReader(options, dom) {
         pageCount = total;
         // A long strip can contain hundreds of empty slots. Only inspect
         // images that the reader has actually mounted in those slots.
-        for (const img of main.querySelectorAll('img.rpage-page__img')) {
+        for (const img of main.querySelectorAll('img.rpage-page__img, .rpage-page[data-page] img[alt^="Page "]')) {
+            if (img.closest('noscript, [hidden], .ad, .ads')) continue;
             const holder = img.closest('.rpage-page[data-page]');
             if (!holder || !main.contains(holder)) continue;
             const n = Number(attr(holder, 'data-page'));
             if (!Number.isInteger(n) || n < 1 || n > total || pages.images.has(n)) continue;
             const label = /^Page\s+(\d+)$/i.exec(attr(img, 'alt'));
-            if (label && Number(label[1]) !== n) continue;
+            if (label ? Number(label[1]) !== n : !img.classList.contains('rpage-page__img')) continue;
             const url = image(img);
+            if (url === null) return error('Unrecognized page address on page ' + n + '.');
             if (url) pages.images.set(n, url);
         }
         return pages.advance(total, () => pageNumber(one('.rpage-progress__seg.is-active', root)), n => {

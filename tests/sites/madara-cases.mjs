@@ -7,6 +7,51 @@ export function madaraCases(open, slug, path, chapter, series, reader) {
     const listSelector = toon ? '.listing-chapters_wrap' : '#mtp-chapters';
     const countSelector = toon ? '.post-content_item:nth-child(5) .summary-content' : '.mtp-count';
     const rowSelector = toon ? '.wp-manga-chapter' : '.mtp-ch';
+    test(slug + ' checks a visible range against the complete release count', () => {
+        const page = open('series', series, path);
+        const count = page.document.querySelector(countSelector);
+        for (const text of ['4 of 6', '4 / 6 chapters', 'Showing 1–4 of 6 releases', 'Chapters (6)']) {
+            count.textContent = text;
+            assert.match(page.step().progress, /4 of 6/);
+        }
+        count.textContent = 'Showing 1–4 of 4 chapters';
+        assert.equal(page.step().chapters.length, 4);
+    });
+
+    test(slug + ' accepts a linked catalog heading but skips unrelated links', () => {
+        const page = open('catalog', '<div class="page-item-detail"><a href="/unrelated/">Extra</a>' +
+            '<a class="post-title" href="' + path + '">Test</a></div>', '/');
+        assert.deepEqual(page.step().items.map(item => item.url), [path]);
+    });
+
+    test(slug + ' reports the number of the rejected page promptly', () => {
+        const page = open('reader', reader, chapter);
+        const image = page.document.querySelector('#image-0');
+        image.outerHTML = '<img id="image-0" data-src="https://bad.invalid/wrong.webp">';
+        assert.match(page.step().message, /page 1/);
+    });
+    test(slug + ' follows numbered images after a class change without accepting unrelated images', () => {
+        const page = open('reader', reader, chapter);
+        const expected = page.step().pages;
+        const slot = page.document.querySelector('.page-break');
+        slot.className = 'new-slot';
+        slot.innerHTML = '<img id="image-0" class="new-image" data-lazy-srcset="' +
+            expected[0] + ' 700w, https://bad.invalid/other.webp 800w">' +
+            '<img id="image-promo" src="/promo.webp"><img src="/banner.webp">';
+        assert.deepEqual(page.step().pages, expected);
+        slot.querySelector('img').id = 'image-4';
+        assert.equal(page.step().state, 'wait');
+    });
+
+    test(slug + ' recovers catalog images with lazy responsive alternatives and keeps size preferences', () => {
+        const markup = '<div class="page-item-detail"><div class="item-thumb">' +
+            '<img src="/placeholder.jpg" data-original-srcset="/small.webp 180w, /big.webp 950w"></div>' +
+            '<div class="post-title"><a href="' + path + '">Test</a></div></div>';
+        for (const fullCovers of [true, false]) {
+            const page = open('catalog', markup, '/', {fullCovers});
+            assert.equal(page.step().items[0].cover, page.location.origin + (fullCovers ? '/big.webp' : '/small.webp'));
+        }
+    });
     test(slug + ' checks the selected catalog page before accepting stale results', () => {
         const base = toon ? '/webtoon/' : '/series/';
         const page = open('catalog', '<html><body><div class="page-item-detail"><div class="post-title">' +

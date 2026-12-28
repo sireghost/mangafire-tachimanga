@@ -18,11 +18,11 @@ Open **Browse → Extensions**, enable **English** and **Multi**, then pull down
 
 | Extension and guide | Version | Language filter | What it offers |
 | --- | --- | --- | --- |
-| [MangaFire Web](src/README.md) | 1.6.15 | Multi | Seven languages, detailed search filters and separate official and unofficial releases |
-| [Comix Web](sources/comixweb/README.md) | 1.6.7 | English | Three domains, group filters and saved links across domain changes |
-| [MangaDistrict Web](sources/mangadistrictweb/README.md) | 1.6.20 | English | A separate listing for every edition |
-| [MangaDistrict Merge](sources/mangadistrictmergeweb/README.md) | 1.6.6 | English | One chapter list for matching editions, with a choice under **Scanlators** |
-| [ToonGod Web](sources/toongodweb/README.md) | 1.6.7 | English | Alternative title search, cover size controls and checks for missing pages |
+| [MangaFire Web](src/README.md) | 1.6.16 | Multi | Seven languages, detailed search filters and separate official and unofficial releases |
+| [Comix Web](sources/comixweb/README.md) | 1.6.8 | English | Three domains, group filters and saved links across domain changes |
+| [MangaDistrict Web](sources/mangadistrictweb/README.md) | 1.6.21 | English | A separate listing for every edition |
+| [MangaDistrict Merge](sources/mangadistrictmergeweb/README.md) | 1.6.7 | English | One chapter list for matching editions, with a choice under **Scanlators** |
+| [ToonGod Web](sources/toongodweb/README.md) | 1.6.8 | English | Alternative title search, cover size controls and checks for missing pages |
 
 MangaDistrict Web and Merge can stay installed together. Merge checks the exact title and author, plus the artist when available. It keeps original chapter links so you can choose between editions.
 
@@ -33,4 +33,4 @@ MangaDistrict Web and Merge can stay installed together. Merge checks the exact 
 - **Hiding duplicate chapters?** Comix and MangaFire keep distinct releases by default. Back up before enabling duplicate merging. Hidden releases can lose progress or download records when Tachimanga refreshes.
 - **Blurry cover?** If the source offers **Full-size covers**, enable it and refresh the title. The website’s available images and Tachimanga’s cache limit the visible resolution.
 
-[Release downloads](https://github.com/sireghost/mangafire-tachimanga/releases) · [Changelog](CHANGELOG.md) · [Build and test](docs/DEVELOPMENT.md) · [Tachimanga store help](https://tachimanga.app/help/guides/repositories.html)
+[Release downloads](https://github.com/sireghost/mangafire-tachimanga/releases) · [Changelog](CHANGELOG.md) · [Site checks](docs/MAINTENANCE.md) · [Build and test](docs/DEVELOPMENT.md) · [Tachimanga store help](https://tachimanga.app/help/guides/repositories.html)

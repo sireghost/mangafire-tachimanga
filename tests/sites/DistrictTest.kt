@@ -313,6 +313,13 @@ private class DistrictChecks(
         val update = source.getMangaUpdate(direct, emptyList(), true, true)
         check(requests.size == prior + 1)
         val chapters = update.chapters
+        for (count in listOf("4 of 6", "4 / 6 chapters", "Showing 1–4 of 6 releases", "Chapters (6)")) {
+            html = series.replace("class=\"mtp-count\">4", "class=\"mtp-count\">$count")
+            rejects("incomplete") { source.getMangaUpdate(direct, chapters, false, true) }
+        }
+        html = series.replace("class=\"mtp-count\">4", "class=\"mtp-count\">Showing 1–4 of 4 chapters")
+        check(source.getMangaUpdate(direct, chapters, false, true).chapters.size == 4)
+        html = series
         check(chapters.map { it.chapter_number } == listOf(9.5f, 9f, 9f, 0f))
         check(chapters.map { it.url }.distinct().size == 4 && chapters[2].scanlator == "Example Scans")
         check(chapters.first().date_upload == Instant.parse("2024-02-29T00:00:00Z").toEpochMilli())
@@ -386,6 +393,17 @@ private class DistrictChecks(
         check(pages.map { it.index } == listOf(0, 1, 2))
         check(pages[1].imageUrl == "https://cdn.mangadistrict.com/images/second.webp?a=1&b=2")
         check(pages.all { source.image(it).header("Referer") == "$home/" })
+        for (key in listOf("data-lazy-srcset", "data-original-srcset")) {
+            html = reader.replaceFirst("class=\"page-break\"", "class=\"new-slot\"").replace(
+                Regex("""<img id="image-0"[^>]+>"""),
+                "<img id='image-0' $key='/small.webp 120w, /big.webp 950w, https://bad.invalid/other.webp 1050w'>" +
+                    "<img id='image-promo' src='/promo.png'><img src='/banner.jpg'>",
+            )
+            val recovered = source.getPageList(chapters.first())
+            check(recovered.size == pages.size && recovered.first().imageUrl == "$home/big.webp")
+            html = html.replace("id='image-0'", "id='image-4'")
+            rejects("incomplete") { source.getPageList(chapters.first()) }
+        }
         html = reader.replace("data-lazy-src=\"https://cdn.mangadistrict.com/images/third.png\"",
             "data-srcset='/page-small.webp 1x, /page.webp?crop=0,30 2x'")
         check(source.getPageList(chapters.first())[2].imageUrl == "$home/page.webp?crop=0,30")

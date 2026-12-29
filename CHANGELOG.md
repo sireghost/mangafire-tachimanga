@@ -1,5 +1,9 @@
 # Changelog
 
+## Windows checker · 29 December 2026
+
+Double-clicking [check.cmd](docs/MAINTENANCE.md) checks all five extensions with AI off. Optional OpenAI or local Gemma advice requires an explicit command. This change needs no phone update.
+
 ## Website compatibility · 28 December 2026
 
 Refresh **Browse → Extensions** and tap **Update**. The new fallback rules run on the phone and keep existing settings, library addresses and edition choices.

@@ -8,11 +8,7 @@ if not exist "build\health-env\Scripts\python.exe" (
     if "%~1"=="" pause
     exit /b 3
 )
-if "%~1"=="" (
-    "build\health-env\Scripts\python.exe" -X utf8 -m tools.sitecheck --gemma
-) else (
-    "build\health-env\Scripts\python.exe" -X utf8 -m tools.sitecheck %*
-)
+"build\health-env\Scripts\python.exe" -X utf8 -m tools.sitecheck %*
 set "result=%ERRORLEVEL%"
 popd
 if "%~1"=="" pause

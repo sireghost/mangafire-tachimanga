@@ -1,18 +1,23 @@
-"""Check the signed store extensions once. No account, scheduled job or signing key is needed."""
+"""Check the signed store extensions once. AI is off by default."""
 
 import argparse
 from datetime import datetime, timezone
+import getpass
 import json
 import os
 from pathlib import Path
 import sys
 import tempfile
+import warnings
 
 from playwright.sync_api import Error as BrowserError, sync_playwright
 
 from . import Packages, RELEASES, ROOT, SITES
 from .checks import check_source
-from .diagnosis import diagnose
+from .diagnosis import FIELDS, cases_for, diagnose
+
+
+KEY_ENV = "TACHIMANGA_OPENAI_API_KEY"
 
 
 def exit_code(sources):
@@ -54,7 +59,48 @@ def save(report):
     return target
 
 
-def run(args):
+def prompt_for_key():
+    if sys.stdin is None or not sys.stdin.isatty():
+        return None
+    try:
+        # Never fall back to an echoed password on an unsupported terminal.
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", getpass.GetPassWarning)
+            return getpass.getpass("Checker API key (hidden, Enter to skip): ").strip()
+    except (EOFError, OSError, getpass.GetPassWarning):
+        return None
+
+
+def request_advice(sources, provider, api_key):
+    label = "OpenAI" if provider == "openai" else "Gemma"
+    if not any(cases_for(sources)):
+        print(f"No findings need advice. {label} was not contacted.")
+        return {"status": "not_needed"}
+    if provider == "openai":
+        print("OpenAI advice uses one billable request for up to three findings. No changes will be applied.",
+              flush=True)
+        if not api_key:
+            api_key = prompt_for_key()
+    else:
+        print("Asking local Gemma for a repair suggestion. No changes will be applied.", flush=True)
+    feedback = diagnose(sources, provider=provider, api_key=api_key)
+    if feedback["status"] == "unavailable":
+        if provider == "gemma":
+            print("No validated local suggestion. Check Ollama and the installed Gemma 4 26B model.")
+        elif feedback.get("reason") == "missing_key":
+            print(f"No valid checker key. OpenAI was not contacted. Run interactively or set {KEY_ENV}.")
+        elif "http" in feedback:
+            print(f"OpenAI returned HTTP {feedback['http']}. No retry was attempted.")
+        else:
+            print("No validated OpenAI suggestion. No retry was attempted.")
+    for item in feedback.get("suggestions", []):
+        print(f"{label} suggestion for {SITES[item['source']]['name']} ({item['stage']})")
+        for key in FIELDS:
+            print("  " + item[key])
+    return feedback
+
+
+def run(args, api_key=None):
     mode = "offline" if args.offline else "live"
     selected = list(RELEASES) if args.source == "all" else [args.source]
     print("Offline samples. Image checks validate addresses only." if args.offline else
@@ -79,32 +125,32 @@ def run(args):
         print("Some checks could not finish. An access block or outage does not confirm a broken extension.")
     if status == 2:
         print("Review the flagged results before changing an extension. No files have been published.")
-    if args.gemma:
-        if status == 2:
-            print("Asking local Gemma for a repair suggestion. No changes will be applied.", flush=True)
-        report["gemma"] = feedback = diagnose(sources)
-        if feedback["status"] == "unavailable":
-            print("No validated local suggestion. Check Ollama and the installed Gemma 4 26B model.")
-        if feedback["status"] == "not_needed":
-            print("No parser failure to review. Gemma was not loaded.")
-        for item in feedback.get("suggestions", []):
-            print(f"Gemma suggestion for {SITES[item['source']]['name']} ({item['stage']})")
-            for key in ("diagnosis", "repair", "test"):
-                print("  " + item[key])
+    if args.provider:
+        report[args.provider] = request_advice(sources, args.provider, api_key)
         save(report)
     print("Local report saved to", path)
     return status
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="check.cmd", description=__doc__, allow_abbrev=False)
     parser.add_argument("--offline", action="store_true", help="Use test pages and no external network.")
     parser.add_argument("--source", default="all", choices=["all", *SITES], help="Check a single extension.")
-    parser.add_argument("--gemma", action="store_true", help="Ask local Gemma only about parser failures.")
+    model = parser.add_mutually_exclusive_group()
+    model.add_argument("--gemma", dest="provider", action="store_const", const="gemma",
+                       help="Ask local Gemma only about parser failures.")
+    model.add_argument("--openai", dest="provider", action="store_const", const="openai",
+                       help="Ask OpenAI about live parser failures only. Uses one paid request. "
+                            f"Enter a key when prompted or set {KEY_ENV}.")
     parser.add_argument("--cache", type=Path, default=Path(tempfile.gettempdir()) / "tachimanga-mf-build")
     args = parser.parse_args()
+    if args.offline and args.provider == "openai":
+        parser.error("--offline cannot be combined with --openai")
+    # Keep keys out of the browser and Java child processes. Never use a general API key.
+    key = os.environ.pop(KEY_ENV, None)
+    os.environ.pop("OPENAI_API_KEY", None)
     try:
-        return run(args)
+        return run(args, key if args.provider == "openai" else None)
     except (OSError, ValueError, RuntimeError, BrowserError) as problem:
         # Never print a browser exception that could contain a signed media URL.
         explanation = str(problem) if type(problem) is RuntimeError else type(problem).__name__

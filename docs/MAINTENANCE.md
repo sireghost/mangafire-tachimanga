@@ -1,10 +1,10 @@
 # Checking the extensions
 
-The extensions use built-in fallback rules every time a page opens. They can still recognize known titles, chapter links and images after some small markup changes. A major redesign or a new image host can require an extension update. No phone extension connects to Ollama or downloads replacement code.
+The extensions use built-in fallback rules every time a page opens. They can still recognize known titles, chapter links and images after some small markup changes. A major redesign or a new image host can require an extension update. The phone extensions never use AI or download replacement code.
 
 ## Run a check on Windows
 
-After the one-time setup below, double-click **check.cmd**. It checks all five signed extensions once and prints a result for each. The window stays open until you press a key. The check runs on this PC and stops when finished. It installs no background service and sends no notifications.
+After the one-time setup below, double-click **check.cmd**. It checks all five signed extensions once and prints a result for each. **AI is off by default**, even if Ollama is running or an API key is available. The window stays open until you press a key. It installs no background service and sends no notifications.
 
 | Result | What to do |
 | --- | --- |
@@ -14,7 +14,7 @@ After the one-time setup below, double-click **check.cmd**. It checks all five s
 | **review** | The parser may need a change. Reproduce the problem with a small test before releasing a fix. |
 | **skipped** | An earlier step prevented that check. |
 
-The most recent live and offline summaries are separate files in `build/sitecheck/`. A check of one extension has its own file, such as `live-comixweb.json`, so it preserves the last full report. Reports contain versions, status codes, counts, timings, image formats and optional local suggestions. They exclude website HTML, cookies, browsing history, media URLs and the model name. The folder is ignored by Git.
+The most recent live and offline summaries are separate files in `build/sitecheck/`. A check of one extension has its own file, such as `live-comixweb.json`, so it preserves the last full report. Reports contain versions, status codes, counts, timings, image formats and any validated suggestions. They exclude website HTML, cookies, browsing history, media URLs and API keys. The folder is ignored by Git.
 
 If the main Comix site times out or has a server outage during search, chapter loading or reading, the checker can test the other domains already supported by the extension. It stops on access blocks, rate limits and possible layout changes. A domain is recommended only when all five checks pass. The original failure stays in the report. To use a working domain, select it under **Comix domain** in the source settings. Your library stays in place.
 
@@ -28,11 +28,23 @@ The browser uses local image placeholders for layout. The live check reads up to
 
 Both MangaDistrict packages reuse the same public responses. Each package’s direct parser and WebView parser read the same markup. The checker compares their results, including the chapter links and creator credits. The offline host tests separately exercise edition merging, scanlators and migration.
 
-## Local Gemma advice
+## Optional repair suggestions
 
-Double-clicking enables optional advice. Only a **review** result can load a local Gemma 4 26B model through Ollama on `127.0.0.1:11434`. The inputs are predefined labels and counts of known page elements. No page text, images, local files, browsing history or credentials are supplied. There is no remote model fallback.
+Only a **review** result can trigger advice. Blocks, timeouts and rate limits alone never trigger it. The checker saves the original results first. It sends fixed labels for the source, stage, problem and parser files, plus counts of known elements, chapters or pages. It excludes titles, page text, images, URLs, cookies, library data and file contents.
 
-Suggestions are plain text. A suggestion can be wrong. The checker cannot execute it, edit source files, sign packages or publish to GitHub. If Ollama is stopped or its reply fails validation, the original findings stay available.
+### OpenAI
+
+Run `.\check.cmd --openai` in a terminal to allow **one billable request** for up to three live findings. If needed, enter a [separate API key](https://platform.openai.com/api-keys) at the hidden prompt. Press Enter to skip. Keep keys out of chat, command lines and repository files.
+
+The checker also accepts the session variable `TACHIMANGA_OPENAI_API_KEY`. It ignores the general `OPENAI_API_KEY` and removes both variables from the environment before launching Java or WebKit. It never saves the key. Without a terminal or a dedicated key it skips advice. The `--offline` option cannot be combined with `--openai`.
+
+The checker uses [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) through the [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create), with up to 600 output tokens per finding, no tools, no retries and `store: false`. API billing is separate from ChatGPT. [OpenAI’s data controls](https://developers.openai.com/api/docs/guides/your-data) describe abuse monitoring and retention.
+
+### Local Gemma
+
+Only `.\check.cmd --gemma` can request advice from a local Gemma 4 26B model through Ollama on `127.0.0.1:11434`. The two options are mutually exclusive. Neither provider falls back to the other.
+
+Treat suggestions as plain text for human review. They can be wrong. The checker cannot execute a suggestion, edit source files, sign packages or publish to GitHub. A missing key, failed request or rejected response leaves the original findings and exit code intact.
 
 ## One-time setup for a fresh checkout
 
@@ -51,7 +63,8 @@ $env:PLAYWRIGHT_BROWSERS_PATH = '0'
 
 | Command | Scope |
 | --- | --- |
-| `.\check.cmd --source all` | All live samples with AI off |
+| `.\check.cmd` | All live samples with AI off |
+| `.\check.cmd --openai` | All live samples with optional paid advice |
 | `.\check.cmd --gemma` | All live samples with optional local advice |
 | `.\check.cmd --source comixweb` | One extension with AI off |
 | `.\check.cmd --offline` | All synthetic samples with image addresses checked locally |

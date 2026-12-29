@@ -1,7 +1,11 @@
 """Local-only regression tests for health checks. Never contact an external service."""
 
+from contextlib import redirect_stderr, redirect_stdout
+from io import StringIO
 import json
+import os
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
@@ -37,10 +41,13 @@ class SafetyTests(unittest.TestCase):
             with self.assertRaises(Finding) as seen:
                 check_status(code)
             self.assertIn(seen.exception.details["status"], ("blocked", "unverified"))
-        with patch("tools.sitecheck.diagnosis.local_api") as api:
+        with patch("tools.sitecheck.diagnosis.local_api") as api, patch("http.client.HTTPSConnection") as remote:
             for state in ("blocked", "unverified", "skipped", "pass"):
-                self.assertEqual(diagnose(result(status=state))["status"], "not_needed")
+                for provider in ("gemma", "openai"):
+                    report = diagnose(result(status=state), provider=provider, api_key="fixture")
+                    self.assertEqual(report["status"], "not_needed")
             api.assert_not_called()
+            remote.assert_not_called()
 
     def test_title_and_chapter_paths(self):
         for slug, parent, suffix in (
@@ -99,7 +106,7 @@ class SafetyTests(unittest.TestCase):
 
     def test_advice_validation(self):
         self.assertEqual(advice(reply())["repair"], "Check data-lazy-srcset.")
-        for bad in ("", "x" * 351, "Read\nnext", "Go to https://example.invalid", "<script>",
+        for bad in ("", "x" * 351, " " * 350 + "x", "Read\nnext", "Go to https://example.invalid", "<script>",
                     "git push", "curl example.invalid", "\x1b[31m", "\u202eignored"):
             with self.assertRaises(ValueError):
                 advice(reply(test=bad))
@@ -114,11 +121,11 @@ class SafetyTests(unittest.TestCase):
         before = json.dumps(evidence)
         with patch("tools.sitecheck.diagnosis.local_model", return_value="example"):
             with patch("tools.sitecheck.diagnosis.local_api", side_effect=ConnectionRefusedError()):
-                self.assertEqual(diagnose(evidence)["status"], "unavailable")
+                self.assertEqual(diagnose(evidence, provider="gemma")["status"], "unavailable")
             with patch("tools.sitecheck.diagnosis.local_api", return_value=reply(repair="Use data-bogus.")):
-                self.assertEqual(diagnose(evidence)["status"], "unavailable")
+                self.assertEqual(diagnose(evidence, provider="gemma")["status"], "unavailable")
             with patch("tools.sitecheck.diagnosis.local_api", return_value=reply()) as ask:
-                self.assertEqual(diagnose(evidence)["status"], "advisory")
+                self.assertEqual(diagnose(evidence, provider="gemma")["status"], "advisory")
                 packet = ask.call_args.args[1]
                 self.assertNotIn("tools", packet)
                 self.assertFalse(packet["stream"])
@@ -126,10 +133,206 @@ class SafetyTests(unittest.TestCase):
         self.assertEqual(json.dumps(evidence), before)
 
 
+def api_response(**cases):
+    content = {"type": "output_text", "text": json.dumps(cases)}
+    message = {"type": "message", "role": "assistant", "status": "completed", "content": [content]}
+    return {"status": "completed", "output": [{"type": "reasoning"}, message]}
+
+
+class OpenAIAdviceTests(unittest.TestCase):
+    def setUp(self):
+        stub = patch("http.client.HTTPSConnection")
+        self.https = stub.start()
+        self.addCleanup(stub.stop)
+        local = patch("tools.sitecheck.diagnosis.local_api", side_effect=AssertionError("Unrequested Gemma"))
+        local.start()
+        self.addCleanup(local.stop)
+        self.conn = self.https.return_value
+        self.response = self.conn.getresponse.return_value.__enter__.return_value
+        self.response.status = 200
+        self.text = advice(reply(repair="Check the catalog image."))
+        self.response.read.return_value = json.dumps(api_response(case_1=self.text)).encode()
+        self.key = "checker-test-only"
+
+    def test_one_request_filtered_cases_and_ordered_suggestions(self):
+        findings = result()
+        stages = findings[FIRE]["checks"]
+        private = "private page or browser content"
+        stages["chapters"].update(status="review", reason="count_drop", count=4, previous=99, url=private)
+        stages["cover"].update(elements={private: 3, "img[data-lazy-srcset]": 6, "h1": True, "img[src]": 10001})
+        stages["reader"].update(status="review", reason="layout", html=private)
+        stages["image"].update(status="review", reason="image_address")
+        before = json.dumps(findings)
+        body = api_response(case_2=advice(reply()), case_3=self.text, case_1=self.text)
+        self.response.read.return_value = json.dumps(body).encode()
+        with patch.dict(os.environ, {"OPENAI_BASE_URL": "https://example.invalid"}):
+            feedback = diagnose(findings, provider="openai", api_key=self.key)
+        self.assertEqual(feedback["status"], "advisory")
+        self.assertEqual([item["stage"] for item in feedback["suggestions"]], ["chapters", "cover", "reader"])
+        self.assertEqual(feedback["suggestions"][1]["repair"], "Check data-lazy-srcset.")
+        self.assertEqual(json.dumps(findings), before)
+        self.assertNotIn(self.key, json.dumps(feedback))
+        self.https.assert_called_once_with("api.openai.com", timeout=30)
+        self.conn.request.assert_called_once()
+        method, path, raw, headers = self.conn.request.call_args.args
+        self.assertEqual((method, path), ("POST", "/v1/responses"))
+        self.assertEqual(headers["Authorization"], "Bearer " + self.key)
+        self.assertNotIn(self.key.encode(), raw)
+        self.assertNotIn(private.encode(), raw)
+        packet = json.loads(raw)
+        self.assertFalse(packet["store"])
+        self.assertNotIn("tools", packet)
+        self.assertEqual(packet["model"], "gpt-6-luna")
+        self.assertLessEqual(packet["max_output_tokens"], 1800)
+        schema = packet["text"]["format"]
+        self.assertEqual(schema["type"], "json_schema")
+        self.assertTrue(schema["strict"])
+        self.assertFalse(schema["schema"]["additionalProperties"])
+        cases = json.loads(packet["input"])
+        self.assertEqual(list(cases), schema["schema"]["required"])
+        self.assertEqual(cases["case_2"]["counts"], {"img[data-lazy-srcset]": 6})
+        self.assertEqual((cases["case_1"]["count"], cases["case_1"]["previous"]), (4, 99))
+        self.response.read.assert_called_once_with(262145)
+        self.conn.close.assert_called_once()
+
+    def test_missing_keys_and_unrecognized_reasons_send_nothing(self):
+        for key in (None, "", " ", "line\r\ninjection", "a" * 513):
+            self.assertEqual(diagnose(result(), provider="openai", api_key=key)["reason"], "missing_key")
+        self.assertEqual(diagnose(result(reason="unknown"), provider="openai", api_key=self.key)["status"],
+                         "not_needed")
+        self.https.assert_not_called()
+
+    def test_errors_never_retry_follow_redirects_or_return_response_bodies(self):
+        for code in (301, 307, 400, 401, 403, 429, 500, 503):
+            self.response.status = code
+            self.conn.request.reset_mock()
+            self.assertEqual(diagnose(result(), provider="openai", api_key=self.key),
+                             {"status": "unavailable", "http": code})
+            self.conn.request.assert_called_once()
+            self.response.read.assert_not_called()
+        self.conn.request.side_effect = TimeoutError(self.key)
+        self.assertEqual(diagnose(result(), provider="openai", api_key=self.key), {"status": "unavailable"})
+        self.assertEqual(self.conn.close.call_count, 9)
+
+    def test_incomplete_unsafe_or_invented_advice_is_discarded(self):
+        valid = api_response(case_1=self.text)
+        message = valid["output"][-1]
+        refusal = {"type": "refusal", "refusal": self.key}
+        invalid = [
+            dict(valid, status="incomplete"), dict(valid, error={"message": self.key}),
+            dict(valid, output=[dict(message, status="incomplete")]),
+            dict(valid, output=[dict(message, content=[refusal])]),
+            dict(valid, output=[dict(message, content=[*message["content"], refusal])]),
+            dict(valid, output=[message, {"type": "function_call"}]),
+            dict(valid, output=[message, message]), api_response(case_2=self.text),
+            api_response(case_1=advice(reply())), api_response(case_1=dict(self.text, extra="bogus")),
+            api_response(case_1=dict(self.text, repair="Try srcset.")),
+            api_response(case_1=dict(self.text, repair="git push")),
+            api_response(case_1=dict(self.text, test=self.key)),
+        ]
+        for raw in [json.dumps(obj).encode() for obj in invalid] + [b"{}", b"bad", b" " * 262145]:
+            self.response.read.return_value = raw
+            self.assertEqual(diagnose(result(), provider="openai", api_key=self.key), {"status": "unavailable"})
+
+
 try:
     from playwright.sync_api import sync_playwright
 except ImportError:
     sync_playwright = None
+
+
+@unittest.skipUnless(sync_playwright, "Use the site check environment for browser tests")
+class LauncherTests(unittest.TestCase):
+    def launch(self, flags, finding, env):
+        from tools.sitecheck import __main__ as cli
+        finding = dict(finding[FIRE], version=RELEASES[FIRE]["version"])
+
+        def verify_environment(*args):
+            self.assertNotIn(cli.KEY_ENV, os.environ)
+            self.assertNotIn("OPENAI_API_KEY", os.environ)
+            return finding
+
+        out = StringIO()
+        with (
+            tempfile.TemporaryDirectory() as folder,
+            patch.object(cli, "ROOT", Path(folder)),
+            patch.object(cli, "Packages"),
+            patch.object(cli, "sync_playwright") as pw,
+            patch.object(cli, "check_source", side_effect=verify_environment),
+            patch("tools.sitecheck.diagnosis.local_api", side_effect=AssertionError("Unrequested Gemma")),
+            patch.dict(os.environ, env, clear=True),
+            patch.object(sys, "argv", ["check.cmd", "--source", FIRE, *flags]),
+            redirect_stdout(out),
+        ):
+            pw.return_value.__enter__.return_value.webkit.launch.return_value.version = "test"
+            status = cli.main()
+            name = "offline" if "--offline" in flags else "live"
+            raw = (Path(folder) / "build" / "sitecheck" / f"{name}-{FIRE}.json").read_bytes()
+        return status, json.loads(raw), out.getvalue()
+
+    def test_explicit_opt_in_only_and_no_unnecessary_prompt(self):
+        from tools.sitecheck import __main__ as cli
+        env = {"OPENAI_API_KEY": "general-test-only", cli.KEY_ENV: "checker-test-only"}
+        with patch("http.client.HTTPSConnection") as remote, patch.object(cli, "prompt_for_key") as prompt:
+            for flags in ([], ["--offline"]):
+                status, report, _ = self.launch(flags, result(), env)
+                self.assertEqual(status, 2)
+                self.assertNotIn("openai", report)
+                self.assertNotIn("gemma", report)
+            for state in ("pass", "blocked", "unverified"):
+                status, report, _ = self.launch(["--openai"], result(status=state), {})
+                self.assertEqual(status, 0 if state == "pass" else 1)
+                self.assertEqual(report["openai"]["status"], "not_needed")
+            prompt.assert_not_called()
+            prompt.return_value = None
+            status, report, _ = self.launch(["--openai"], result(), {"OPENAI_API_KEY": "general-test-only"})
+            self.assertEqual(status, 2)
+            self.assertEqual(report["openai"]["reason"], "missing_key")
+            prompt.assert_called_once()
+            remote.assert_not_called()
+
+    def test_paid_option_rejects_abbreviations_offline_or_two_providers(self):
+        from tools.sitecheck import __main__ as cli
+        with patch.object(cli, "run") as run:
+            for flags in (["--op"], ["--offline", "--openai"], ["--gemma", "--openai"]):
+                with patch.object(sys, "argv", ["check.cmd", *flags]), redirect_stderr(StringIO()):
+                    with self.assertRaises(SystemExit) as stopped:
+                        cli.main()
+                    self.assertNotEqual(stopped.exception.code, 0)
+            run.assert_not_called()
+
+    def test_hidden_prompt_only_on_supported_interactive_console(self):
+        from tools.sitecheck import __main__ as cli
+        with patch.object(sys, "stdin") as stdin, patch.object(cli.getpass, "getpass") as ask:
+            stdin.isatty.return_value = False
+            self.assertIsNone(cli.prompt_for_key())
+            ask.assert_not_called()
+            stdin.isatty.return_value = True
+            ask.return_value = "  checker-test-only  "
+            self.assertEqual(cli.prompt_for_key(), "checker-test-only")
+            ask.side_effect = cli.getpass.GetPassWarning()
+            self.assertIsNone(cli.prompt_for_key())
+
+    def test_dedicated_key_preserves_review_on_success_or_api_error(self):
+        from tools.sitecheck import __main__ as cli
+        for use_prompt in (True, False):
+            env = {"OPENAI_API_KEY": "general-test-only"}
+            if not use_prompt:
+                env[cli.KEY_ENV] = "checker-test-only"
+            with patch("http.client.HTTPSConnection") as remote, patch.object(cli, "prompt_for_key") as prompt:
+                prompt.return_value = "checker-test-only"
+                conn = remote.return_value
+                response = conn.getresponse.return_value.__enter__.return_value
+                response.status = 200 if use_prompt else 401
+                data = api_response(case_1=advice(reply(repair="Check the catalog image.")))
+                response.read.return_value = json.dumps(data).encode()
+                status, report, console = self.launch(["--openai"], result(), env)
+                self.assertEqual(status, 2)
+                self.assertEqual(report["sources"][FIRE]["checks"], result()[FIRE]["checks"])
+                self.assertEqual(report["openai"]["status"], "advisory" if use_prompt else "unavailable")
+                self.assertEqual(prompt.called, use_prompt)
+                self.assertEqual(conn.request.call_args.args[3]["Authorization"], "Bearer checker-test-only")
+                self.assertNotIn("test-only", console + json.dumps(report))
 
 
 @unittest.skipUnless(sync_playwright, "Use the site check environment for browser tests")

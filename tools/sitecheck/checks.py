@@ -8,11 +8,11 @@ import tempfile
 import time
 from time import monotonic
 
-from playwright.sync_api import Error as BrowserError, TimeoutError as BrowserTimeout
+from playwright.sync_api import Error as BrowserError
 
 from . import (COMIX, DISTRICT, DISTRICTS, FIRE, MERGE, RELEASES, ROOT, SITES, STAGES, TOON,
                Finding, require, search_path, valid_asset, valid_path)
-from .browser import Visit, sample_asset
+from .browser import Visit, network_failure, sample_asset
 
 
 LIMITS = ROOT / "build/sitecheck/limits"
@@ -138,10 +138,8 @@ def check_stage(result, stage, examine):
     except Finding as problem:
         details = dict(problem.details)
         value = None
-    except BrowserTimeout:
-        details, value = {"status": "unverified", "reason": "timeout"}, None
-    except (OSError, BrowserError, http.client.HTTPException):
-        details, value = {"status": "unverified", "reason": "network"}, None
+    except (OSError, BrowserError, http.client.HTTPException) as error:
+        details, value = network_failure(error).details, None
     except (ValueError, KeyError, TypeError, AttributeError, IndexError):
         details, value = {"status": "unverified", "reason": "response"}, None
     result[stage] = dict(details, ms=round((monotonic() - started) * 1000))
@@ -168,6 +166,10 @@ def inspect(browser, packages, slug, shared, fixtures=None, *, mirror=None):
                 shared[key] = sample_asset(slug, url, page)
             except Finding as problem:
                 shared[key] = problem
+            except (OSError, http.client.HTTPException) as error:
+                # Both District packages use the same media. Share failures
+                # for this run too, without retaining raw exception messages.
+                shared[key] = network_failure(error)
         if isinstance(shared[key], Finding):
             raise shared[key]
         return True, shared[key]
@@ -224,7 +226,7 @@ def connection_issue(checks):
     """Only try another configured domain for a connection failure or server outage."""
     if any(row["status"] in ("review", "blocked") for row in checks.values()):
         return False
-    return any(checks[stage].get("reason") in ("network", "timeout", "server") and
+    return any(checks[stage].get("reason") in ("network", "dns", "connection", "timeout", "server") and
                checks[stage]["status"] == "unverified" for stage in ("search", "chapters", "reader"))
 
 

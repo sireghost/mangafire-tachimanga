@@ -6,10 +6,11 @@ import ipaddress
 import json
 import re
 import socket
+import ssl
 from time import monotonic
 from urllib.parse import urlsplit
 
-from playwright.sync_api import Error as BrowserError
+from playwright.sync_api import Error as BrowserError, TimeoutError as BrowserTimeout
 
 from . import (COMIX, DISTRICTS, FIRE, SITES, Finding, check_status, require, valid_asset)
 from .diagnosis import SIGNALS
@@ -20,6 +21,30 @@ PIXEL = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUB"
     "AScY42YAAAAASUVORK5CYII="
 )
+
+
+def network_failure(error):
+    """Classify by exception type only. Error messages may contain signed URLs."""
+    if isinstance(error, (TimeoutError, BrowserTimeout)):
+        return Finding("unverified", "timeout")
+    if isinstance(error, socket.gaierror):
+        return Finding("unverified", "dns")
+    if isinstance(error, ssl.SSLError):
+        return Finding("unverified", "tls")
+    if isinstance(error, ConnectionError):
+        return Finding("unverified", "connection")
+    return Finding("unverified", "network")
+
+
+def preferred_failure(previous, current):
+    """Keep refusals and the longest wait when responses finish out of order."""
+    if not isinstance(current, Finding):
+        current = network_failure(current)
+    if previous and previous.details["status"] == "blocked":
+        if (current.details["reason"] != "rate_limit" or
+                previous.details.get("retry_at", 0) > current.details.get("retry_at", 0)):
+            return previous
+    return current
 
 
 def image_kind(data):
@@ -177,7 +202,7 @@ class Visit:
         request = route.request
         if request.resource_type == "image" and request.method == "GET":
             return route.fulfill(content_type="image/png", body=PIXEL)
-        if not self._allowed(request) or (self.failed and self.failed.details["reason"] == "rate_limit"):
+        if not self._allowed(request) or (self.failed and self.failed.details["status"] == "blocked"):
             return route.abort()
         if self.html is not None and request.resource_type == "document":
             return route.fulfill(content_type="text/html; charset=utf-8", body=self.html.encode("utf-8"))
@@ -195,14 +220,7 @@ class Visit:
                 # Optional styling failures should not redirect a check to a mirror.
                 if response.request.resource_type == "stylesheet" and problem.details["reason"] != "rate_limit":
                     return
-                # Multiple outstanding requests can finish out of order.
-                # Keep the longest wait, even if a different refusal arrived first.
-                if self.failed and self.failed.details["status"] == "blocked":
-                    if problem.details["reason"] != "rate_limit":
-                        return
-                    if problem.details.get("retry_at", 0) < self.failed.details.get("retry_at", 0):
-                        return
-                self.failed = problem
+                self.failed = preferred_failure(self.failed, problem)
 
     def _failed(self, request):
         if self._allowed(request) and not self.failed:
@@ -216,16 +234,13 @@ class Visit:
             raise self.html
         try:
             self._open()
-        except BrowserError:
-            if self.failed and self.failed.details["reason"] == "rate_limit":
-                raise self.failed
-            raise
-        except Finding as problem:
-            if self.failed and self.failed.details["reason"] == "rate_limit":
-                raise self.failed
-            if self.slug in DISTRICTS:
+        except (BrowserError, Finding, OSError) as error:
+            problem = preferred_failure(self.failed, error)
+            # Share a failed network visit just like the original response.
+            # A local replay error must never overwrite a good shared document.
+            if self.slug in DISTRICTS and self.html is None:
                 self.shared[self.address] = problem
-            raise
+            raise problem from None
 
     def _open(self):
         # Inspect the HTTP status before waiting for page scripts. A slow
@@ -254,18 +269,16 @@ class Visit:
             self.html = raw.decode("utf-8", errors="replace")
             self.shared[self.address] = self.html
 
-    def read(self, packages, slug, action, sample):
-        path = urlsplit(self.address).path
-        scripts = packages.read(slug, action, path)
+    def _poll(self, scripts, action, sample):
         deadline = monotonic() + (2 if self.fixtures is not None else 35 if action == "reader" else 20)
         script = scripts["start"]
         while True:
-            if self.failed and self.failed.details["reason"] == "rate_limit":
+            if self.failed and self.failed.details["status"] == "blocked":
                 raise self.failed
             if self.page.url != self.address:
                 raise Finding("unverified", "redirect")
             raw = self.page.evaluate(script)
-            if self.failed and self.failed.details["reason"] == "rate_limit":
+            if self.failed and self.failed.details["status"] == "blocked":
                 raise self.failed
             if raw is None and monotonic() < deadline:
                 # The host also reinstalls after a page replaces the script.
@@ -278,9 +291,12 @@ class Visit:
             if not isinstance(result, dict):
                 raise Finding("unverified", "response")
             if result.get("state") == "done":
-                break
+                return result
             if result.get("state") == "error":
-                raise self.failed or parser_error(result.get("message", ""))
+                problem = parser_error(result.get("message", ""))
+                if self.failed and problem.details["status"] != "blocked":
+                    raise self.failed
+                raise problem
             if result.get("state") != "wait":
                 raise Finding("unverified", "response")
             if "verification" in str(result.get("progress", "")):
@@ -289,6 +305,15 @@ class Visit:
                 raise self.stalled(action, sample)
             self.page.wait_for_timeout(min(500, max(50, int(result.get("retryMs", 100)))))
             script = scripts["next"]
+
+    def read(self, packages, slug, action, sample):
+        path = urlsplit(self.address).path
+        scripts = packages.read(slug, action, path)
+        try:
+            result = self._poll(scripts, action, sample)
+        except (BrowserError, Finding, OSError) as error:
+            # A request can be refused during evaluation or while waiting.
+            raise preferred_failure(self.failed, error) from None
         if slug in DISTRICTS:
             direct = packages.read(slug, action, path, self.html)
             if direct.get("state") == "error":

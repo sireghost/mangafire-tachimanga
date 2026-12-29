@@ -16,7 +16,9 @@ After the one-time setup below, double-click **check.cmd**. It checks all five s
 
 The most recent live and offline summaries are separate files in `build/sitecheck/`. A check of one extension has its own file, such as `live-comixweb.json`, so it preserves the last full report. Reports contain versions, status codes, counts, timings, image formats and any validated suggestions. They exclude website HTML, cookies, browsing history, media URLs and API keys. The folder is ignored by Git.
 
-If the main Comix site times out or has a server outage during search, chapter loading or reading, the checker can test the other domains already supported by the extension. It stops on access blocks, rate limits and possible layout changes. A domain is recommended only when all five checks pass. The original failure stays in the report. To use a working domain, select it under **Comix domain** in the source settings. Your library stays in place.
+For an **unverified** network check, the summary can identify a timeout, a DNS lookup failure, a TLS error or a failed connection when the underlying library provides that detail. Other network failures are shown as **network**. The report omits the original error text because it can contain signed image links.
+
+If the main Comix site times out, fails to connect or has a server outage during search, chapter loading or reading, the checker can test the other domains already supported by the extension. It stops on access blocks, rate limits and possible layout changes. A TLS error or a failed image check alone does not trigger a mirror check. A domain is recommended only when all five checks pass. The original failure stays in the report. To use a working domain, select it under **Comix domain** in the source settings. Your library stays in place.
 
 When a server returns HTTP 429 or HTTP 503 with a valid `Retry-After` delay or date, the checker shows the earliest local time to try again. It remembers the longest wait in `build/sitecheck/limits/` using only a hashed domain and a numeric deadline. Starting a new check during the wait skips that domain. Both MangaDistrict editions share one wait. A rate limit never triggers a Comix mirror check. Offline tests leave live waits alone.
 
@@ -32,7 +34,7 @@ The checker verifies each JAR against [the release inventory](../sources/release
 
 The browser uses local image placeholders for layout. The live check reads up to 64 bytes from one cover and one reader image to verify their file signatures. This checks availability and format. It cannot assess visual quality, prove every image loads or verify an iPhone installation.
 
-Both MangaDistrict packages reuse the same public responses. Each package’s direct parser and WebView parser read the same markup. The checker compares the creator credits and the ordered chapter links, names and translation groups. The offline host tests separately exercise edition merging, scanlator selection and migration.
+Both MangaDistrict packages share each document, cover and reader image request during one run. If a request fails, the second package reuses that result without contacting the same address again. A new run starts fresh, subject to any server wait. Each package’s direct parser and WebView parser read the same markup. The checker compares the creator credits and the ordered chapter links, names and translation groups. The offline host tests separately exercise edition merging, scanlator selection and migration.
 
 ## Optional repair suggestions
 

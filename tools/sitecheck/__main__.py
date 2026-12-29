@@ -19,6 +19,7 @@ from ..tool_cache import default_cache
 
 
 KEY_ENV = "TACHIMANGA_OPENAI_API_KEY"
+NETWORK_LABELS = {"dns": "DNS lookup failed", "tls": "TLS error", "connection": "connection failed"}
 
 
 def exit_code(sources):
@@ -30,7 +31,8 @@ def exit_code(sources):
 
 def summary(slug, report):
     def line(stage, row):
-        extra = row.get("count") or row.get("format") or row.get("reason", "").replace("_", " ")
+        reason = row.get("reason", "")
+        extra = row.get("count") or row.get("format") or NETWORK_LABELS.get(reason, reason.replace("_", " "))
         if row.get("reason") == "count_drop":
             extra = f"{row['count']} now, previously {row['previous']}"
         if row.get("reason") == "release_change":

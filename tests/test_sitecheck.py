@@ -375,6 +375,120 @@ class LauncherTests(unittest.TestCase):
 
 @unittest.skipUnless(sync_playwright, "Use the site check environment for browser tests")
 class BrowserTests(unittest.TestCase):
+    def test_media_failures_share_a_sanitized_result_for_one_district_run(self):
+        import http.client
+        import socket
+        import ssl
+        from tools.sitecheck.__main__ import exit_code, summary
+        from tools.sitecheck.checks import inspect, SAMPLES
+
+        path = SAMPLES[DISTRICT]
+        cover = "https://cdn.mangadistrict.com/covers/test.webp?temporary=private"
+        image = "https://cdn.mangadistrict.com/pages/test.jpeg?temporary=private"
+        title = {"url": path, "title": "Sample", "author": "Writer", "cover": cover}
+        data = {"catalog": {"items": [title]},
+                "series": {"info": title, "chapters": [{"url": path + "chapter-1/"}]},
+                "reader": {"pages": [image]}}
+        failures = ((socket.gaierror, "dns", "DNS lookup failed"), (TimeoutError, "timeout", "timeout"),
+                    (ssl.SSLError, "tls", "TLS error"), (ConnectionResetError, "connection", "connection failed"),
+                    (http.client.IncompleteRead, "network", "network"))
+        with tempfile.TemporaryDirectory() as folder, patch("tools.sitecheck.checks.ROOT", Path(folder)), \
+                patch("tools.sitecheck.checks.Visit") as visit:
+            session = visit.return_value.__enter__.return_value
+            session.read.side_effect = lambda packages, slug, action, sample: data[action]
+            for kind, reason, label in failures:
+                shared = {}
+                with self.subTest(reason=reason), patch("tools.sitecheck.checks.sample_asset",
+                                                       side_effect=kind(image)) as fetch:
+                    reports = {slug: inspect(None, None, slug, shared) for slug in (MERGE, DISTRICT)}
+                    self.assertEqual(fetch.call_count, 2)
+                    self.assertEqual(exit_code(reports), 1)
+                    self.assertFalse(list(cases_for(reports)))
+                    for slug, report in reports.items():
+                        self.assertNotIn("private", json.dumps(report) + summary(slug, report))
+                        self.assertIn(f"cover unverified ({label})", summary(slug, report))
+                        for stage in ("cover", "image"):
+                            row = report["checks"][stage]
+                            self.assertEqual((row["status"], row["reason"]), ("unverified", reason))
+                        self.assertEqual(report["checks"]["reader"]["count"], 1)
+                    fetch.side_effect = None
+                    fetch.return_value = {"format": "webp", "http": 206}
+                    retry = inspect(None, None, DISTRICT, {})
+                    self.assertEqual(fetch.call_count, 4)
+                    self.assertTrue(all(row["status"] == "pass" for row in retry["checks"].values()))
+
+            with patch("tools.sitecheck.checks.sample_asset",
+                       side_effect=[TimeoutError(), {"format": "jpeg"}, {"format": "webp"}]) as fetch:
+                shared = {}
+                first = inspect(None, None, DISTRICT, shared)
+                self.assertEqual(first["checks"]["cover"]["reason"], "timeout")
+                title["cover"] = cover.replace("private", "changed")
+                second = inspect(None, None, MERGE, shared)
+                self.assertEqual(second["checks"]["cover"]["format"], "webp")
+                self.assertEqual(second["checks"]["image"]["format"], "jpeg")
+                self.assertEqual(fetch.call_count, 3)
+
+    def test_district_navigation_timeout_is_shared_but_offline_and_later_runs_are_independent(self):
+        from playwright.sync_api import TimeoutError as BrowserTimeout
+        from tools.sitecheck.browser import Visit
+        from tools.sitecheck.checks import check_stage
+        opened = Mock(side_effect=BrowserTimeout("https://example.invalid/?private"))
+        shared = {}
+        for slug in (DISTRICT, MERGE):
+            visit = Mock(slug=slug, fixtures=None, shared=shared, home=SITES[slug]["home"], _open=opened)
+            rows = {}
+            self.assertIsNone(check_stage(rows, "search", lambda: Visit.open(visit, "catalog", "/")))
+            self.assertEqual(rows["search"]["reason"], "timeout")
+            self.assertNotIn("private", json.dumps(rows))
+        opened.assert_called_once()
+        for fixtures, cache in (({"catalog": "<main></main>"}, shared), (None, {})):
+            visit = Mock(slug=MERGE, fixtures=fixtures, shared=cache, home=SITES[MERGE]["home"], _open=opened)
+            opened.side_effect = None
+            Visit.open(visit, "catalog", "/")
+        self.assertEqual(opened.call_count, 3)
+
+    def test_replaying_a_good_district_page_cannot_replace_it_with_a_local_failure(self):
+        from playwright.sync_api import Error as BrowserError
+        from tools.sitecheck.browser import Visit
+        home = SITES[DISTRICT]["home"]
+        html = "<main>Saved document</main>"
+        shared = {home + "/": html}
+        visit = Mock(slug=MERGE, fixtures=None, shared=shared, home=home)
+        visit._open.side_effect = BrowserError("failed replay")
+        with self.assertRaises(Finding):
+            Visit.open(visit, "catalog", "/")
+        self.assertEqual(shared, {home + "/": html})
+
+    def test_refusals_take_priority_over_navigation_errors_and_keep_the_longest_wait(self):
+        from playwright.sync_api import TimeoutError as BrowserTimeout
+        from tools.sitecheck.browser import Visit
+        for resource, document, expected in (
+            ((403, None), None, ("access", 403, None)),
+            ((403, None), (429, "120"), ("rate_limit", 429, 120)),
+            ((429, "60"), (503, "300"), ("rate_limit", 503, 300)),
+            ((503, "300"), (429, "60"), ("rate_limit", 503, 300)),
+            ((429, "60"), (403, None), ("rate_limit", 429, 60)),
+        ):
+            visit = Mock(slug=COMIX, fixtures=None, shared={}, home=SITES[COMIX]["home"])
+
+            def delayed():
+                response = Mock(status=resource[0], headers={"retry-after": resource[1]})
+                response.request.resource_type = "fetch"
+                Visit._status(visit, response)
+                if document:
+                    check_status(*document)
+                raise BrowserTimeout("slow navigation")
+
+            visit._open.side_effect = delayed
+            with self.subTest(resource=resource, document=document), patch("time.time", return_value=2_000_000_000):
+                with self.assertRaises(Finding) as seen:
+                    Visit.open(visit, "catalog", "/browse")
+                reason, code, delay = expected
+                details = {"status": "blocked", "reason": reason, "http": code}
+                if delay:
+                    details["retry_at"] = 2_000_000_000 + delay
+                self.assertEqual(seen.exception.details, details)
+
     def test_later_responses_cannot_shorten_a_site_limit(self):
         from tools.sitecheck.browser import Visit
         fake = Mock(failed=None)
@@ -385,6 +499,41 @@ class BrowserTests(unittest.TestCase):
                 Visit._status(fake, response)
         self.assertEqual(fake.failed.details, {"status": "blocked", "reason": "rate_limit",
                                               "http": 429, "retry_at": 2_000_000_180})
+
+    def test_browser_failure_during_a_reader_poll_does_not_hide_a_refusal(self):
+        from playwright.sync_api import Error as BrowserError
+        from tools.sitecheck.browser import Visit
+        with Visit(Mock(), COMIX) as visit:
+            visit.address = visit.page.url = visit.home + "/browse"
+            for code, duration in ((403, None), (429, "180")):
+                visit.failed = None
+
+                def interrupt(_):
+                    response = Mock(status=code, headers={"retry-after": duration})
+                    response.request.resource_type = "xhr"
+                    visit._status(response)
+                    raise BrowserError("page closed")
+
+                visit.page.evaluate.side_effect = interrupt
+                packages = Mock()
+                packages.read.return_value = {"start": "test"}
+                with self.subTest(code=code):
+                    with self.assertRaises(Finding) as seen:
+                        visit.read(packages, COMIX, "catalog", "/")
+                    self.assertEqual(seen.exception.details["http"], code)
+                    self.assertEqual(seen.exception.details["status"], "blocked")
+
+    def test_explicit_verification_is_not_hidden_by_unrelated_request_failure(self):
+        from tools.sitecheck.browser import Visit
+        with Visit(Mock(), COMIX) as visit:
+            visit.address = visit.page.url = visit.home + "/browse"
+            visit.failed = Finding("unverified", "network")
+            packages = Mock()
+            packages.read.return_value = {"start": "test"}
+            visit.page.evaluate.return_value = json.dumps({"state": "error", "message": "Complete verification"})
+            with self.assertRaises(Finding) as seen:
+                visit.read(packages, COMIX, "catalog", "/")
+            self.assertEqual(seen.exception.details, {"status": "blocked", "reason": "access"})
 
     def test_media_retry_response_stops_without_reading_a_body(self):
         from tools.sitecheck.browser import sample_asset
@@ -500,7 +649,9 @@ class BrowserTests(unittest.TestCase):
     def test_district_mode_check_catches_wrong_names_and_groups_on_the_same_links(self):
         from tools.sitecheck.browser import Visit
 
-        fake = Mock(fixtures={}, failed=None, address="https://mangadistrict.com/series/river/")
+        fake = Visit(Mock(), MERGE, fixtures={})
+        self.addCleanup(fake.context.close)
+        fake.address = "https://mangadistrict.com/series/river/"
         fake.page.url = fake.address
         info = {"url": "/series/river/", "title": "River", "author": "Alex"}
         paths = [info["url"] + f"ch-{n}/" for n in (2, 1)]
@@ -513,7 +664,7 @@ class BrowserTests(unittest.TestCase):
         def read(**changes):
             packages = Mock()
             packages.read.side_effect = [{"start": "test"}, dict(direct, **changes)]
-            return Visit.read(fake, packages, MERGE, "series", info["url"])
+            return fake.read(packages, MERGE, "series", info["url"])
 
         self.assertEqual(read()["chapters"], web)
         for key in ("chapterNames", "chapterGroups", "chapterUrls"):
@@ -547,7 +698,9 @@ class BrowserTests(unittest.TestCase):
         success = response("search", "pass", None)
         for state, reason, stage in (("blocked", "access", "search"), ("blocked", "rate_limit", "reader"),
                                      ("review", "layout", "chapters"), ("unverified", "sample_missing", "search"),
-                                     ("unverified", "timeout", "image"), ("unverified", "redirect", "reader")):
+                                     ("unverified", "timeout", "image"), ("unverified", "redirect", "reader"),
+                                     ("unverified", "tls", "search"), ("unverified", "dns", "cover"),
+                                     ("unverified", "connection", "image")):
             with patch("tools.sitecheck.checks.inspect", return_value=response(stage, state, reason)) as inspect:
                 self.assertNotIn("mirrors", check_source(None, None, COMIX, {}, False))
                 self.assertEqual(inspect.call_count, 1)
@@ -557,14 +710,15 @@ class BrowserTests(unittest.TestCase):
                 self.assertNotIn("mirrors", check_source(None, None, slug, {}, offline))
                 self.assertEqual(inspect.call_count, 1)
 
-        timeout = response("search", "unverified", "timeout")
-        with patch("tools.sitecheck.checks.inspect", side_effect=[timeout, success]) as inspect:
-            checked = check_source(None, None, COMIX, {}, False)
-            self.assertEqual(checked["working_mirror"], "comix.st")
-            self.assertEqual(inspect.call_args.kwargs["mirror"], "https://comix.st")
-            self.assertIn("comix.st", summary(COMIX, checked))
-            self.assertEqual(exit_code({COMIX: checked}), 1)
-            self.assertEqual(checked["checks"]["search"]["reason"], "timeout")
+        for reason in ("timeout", "dns", "connection"):
+            failure = response("search", "unverified", reason)
+            with patch("tools.sitecheck.checks.inspect", side_effect=[failure, success]) as inspect:
+                checked = check_source(None, None, COMIX, {}, False)
+                self.assertEqual(checked["working_mirror"], "comix.st")
+                self.assertEqual(inspect.call_args.kwargs["mirror"], "https://comix.st")
+                self.assertIn("comix.st", summary(COMIX, checked))
+                self.assertEqual(exit_code({COMIX: checked}), 1)
+                self.assertEqual(checked["checks"]["search"]["reason"], reason)
 
         failed = response("reader", "unverified", "server")
         denied = response("chapters", "blocked", "rate_limit")

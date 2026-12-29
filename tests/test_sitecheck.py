@@ -774,6 +774,84 @@ class BrowserTests(unittest.TestCase):
                 self.assertNotIn(title, file.read_text(encoding="utf-8"))
             self.assertEqual(measure("chapters", 3, "/series/other/")["status"], "pass")
 
+    def test_reader_count_survives_comix_renames_and_resets_for_a_new_release(self):
+        from tools.sitecheck.checks import inspect, SAMPLES
+
+        title = SAMPLES[COMIX]
+        cover = SITES[COMIX]["home"] + "/images/covers/test.jpg"
+        item = {"url": title, "title": "Sample", "cover": cover}
+        data = {"catalog": {"items": [item]}}
+        with tempfile.TemporaryDirectory() as temp, patch("tools.sitecheck.checks.ROOT", Path(temp)), \
+                patch("tools.sitecheck.checks.Visit") as visit, \
+                patch("tools.sitecheck.checks.sample_asset", return_value={"http": 206, "format": "webp"}):
+            session = visit.return_value.__enter__.return_value
+            session.read.side_effect = lambda packages, slug, action, sample: data[action]
+            session.evidence.return_value = {}
+
+            def measure(first, size, *, mirror=None):
+                paths = [first] if first.startswith("123") else [first, "123-older"]
+                data["series"] = {"info": item, "chapters": [{"url": title + "/" + path} for path in paths]}
+                data["reader"] = {"pages": [f"https://abc.example.site/hi/{n}" for n in range(size)]}
+                report = inspect(None, None, COMIX, {}, mirror=mirror)
+                self.assertEqual(report["checks"]["chapters"]["status"], "pass")
+                self.assertNotIn(title, json.dumps(report))
+                return report["checks"]["reader"]
+
+            self.assertEqual(measure("123-before", 10)["status"], "pass")
+            self.assertEqual(measure("123-after", 8).get("reason"), "count_drop")
+            self.assertEqual(measure("123-after", 9)["status"], "pass")
+            self.assertEqual(measure("123", 8)["previous"], 10)
+            mirror = SITES[COMIX]["mirrors"][0]
+            self.assertEqual(measure("123-text", 8, mirror=mirror)["previous"], 10)
+            self.assertEqual(measure("123-text", 20, mirror=mirror)["status"], "pass")
+            self.assertEqual(measure("123-text", 10)["status"], "pass")
+            self.assertEqual(measure("124-new", 2)["status"], "pass")
+            self.assertEqual(measure("124-different", 1)["previous"], 2)
+
+    def test_existing_reader_reference_keeps_its_peak_and_stays_private_on_migration(self):
+        import hashlib
+        from tools.sitecheck.checks import compare_count, release_key
+
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            path = folder / "reader.json"
+            sample = "/title/k3-book/112-first"
+            old = json.dumps({"key": hashlib.sha256(sample.encode()).hexdigest(), "count": 10}).encode()
+            path.write_bytes(old)
+
+            def measure(url, count, remember=True):
+                row = {"status": "pass", "count": count}
+                compare_count(folder, "reader", url, row, slug=COMIX, remember=remember)
+                return row
+
+            self.assertEqual(measure(sample, 8)["previous"], 10)
+            self.assertEqual(measure(sample, 9, remember=False)["status"], "pass")
+            self.assertEqual(path.read_bytes(), old)
+            self.assertEqual(measure(sample, 9), {"status": "pass", "count": 9})
+            saved = path.read_bytes()
+            self.assertEqual(json.loads(saved), {"key": release_key(COMIX, sample), "count": 10})
+            self.assertNotIn(b"k3-book", saved)
+            self.assertEqual(measure("/title/k3-book/112-renamed", 8)["previous"], 10)
+            self.assertEqual(path.read_bytes(), saved)
+            self.assertEqual(measure("/title/k4-other/112-renamed", 3)["status"], "pass")
+
+    def test_reader_count_ignores_trailing_slashes_but_keeps_volume_and_group_identity(self):
+        from tools.sitecheck.checks import compare_count
+
+        with tempfile.TemporaryDirectory() as temp:
+            for slug, root in ((FIRE, "/title/k3-book/chapter/"), (DISTRICT, "/series/book/"),
+                               (MERGE, "/series/book/"), (TOON, "/webtoon/book/")):
+                def measure(suffix, size):
+                    row = {"status": "pass", "count": size}
+                    compare_count(Path(temp) / slug, "reader", root + suffix, row, slug=slug)
+                    return row
+
+                first, other = ("group-a", "group-b") if slug == FIRE else ("v1/ch-1", "v2/ch-1")
+                with self.subTest(slug=slug):
+                    self.assertEqual(measure(first + "/", 10)["status"], "pass")
+                    self.assertEqual(measure(first, 8)["previous"], 10)
+                    self.assertEqual(measure(other + "/", 3)["status"], "pass")
+
     def test_release_changes_are_visible_even_when_counts_grow(self):
         from tools.sitecheck.__main__ import summary
         from tools.sitecheck.checks import compare_count, release_keys

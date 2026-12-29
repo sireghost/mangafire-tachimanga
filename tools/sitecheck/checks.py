@@ -26,34 +26,40 @@ TEST_PATHS = {
 }
 
 
-def release_keys(slug, urls):
+def release_key(slug, url):
     """Keep distinct translations and nested volumes, ignoring Comix slug edits."""
-    keys = []
-    for url in urls:
-        path = url.rstrip("/")
-        if slug == COMIX:
-            title, _, release = path.rpartition("/")
-            number = release.partition("-")[0]
-            if number.isdigit():
-                path = title + "/" + number
-        keys.append(hashlib.sha256(path.encode()).hexdigest())
+    path = url.rstrip("/")
+    if slug == COMIX:
+        title, _, release = path.rpartition("/")
+        number = release.partition("-")[0]
+        if number.isdigit():
+            path = title + "/" + number
+    return hashlib.sha256(path.encode()).hexdigest()
+
+
+def release_keys(slug, urls):
+    keys = [release_key(slug, url) for url in urls]
     require(len(keys) == len(set(keys)), "duplicate_chapters")
     return sorted(keys)
 
 
-def compare_count(directory, stage, sample, row, *, remember=True, releases=None):
+def compare_count(directory, stage, sample, row, *, remember=True, releases=None, slug=None):
     """Track counts and hashed release identities for one fixed public sample."""
-    key = hashlib.sha256(sample.encode()).hexdigest()
+    # Older reader references used the exact URL. Recognize them on the
+    # next unchanged visit, then use the same release ID as the chapter list.
+    exact = hashlib.sha256(sample.encode()).hexdigest()
+    key = release_key(slug, sample) if stage == "reader" else exact
+    count = row["count"]
     directory.mkdir(exist_ok=True, parents=True)
     target = directory / (stage + ".json")
     try:
         saved = json.loads(target.read_bytes())
     except (FileNotFoundError, ValueError):
         saved = None
-    if isinstance(saved, dict) and saved.get("key") == key:
+    if isinstance(saved, dict) and saved.get("key") in (exact, key):
         previous = saved.get("count")
         if type(previous) is int and 0 < previous <= 100000:
-            if row["count"] * 5 <= previous * 4:
+            if count * 5 <= previous * 4:
                 # Preserve the last complete baseline through repeated failures.
                 # A genuine publication change still warrants a manual check.
                 row.update(status="review", reason="count_drop", previous=previous)
@@ -69,11 +75,14 @@ def compare_count(directory, stage, sample, row, *, remember=True, releases=None
                     row.update(status="review", reason="release_change", missing=missing, previous=previous)
                     return
             # Add hashes to an existing count-only file on the next full check.
-            if row["count"] < previous or row["count"] == previous and (releases is None or comparable):
-                return
+            if count < previous or count == previous and (releases is None or comparable):
+                if saved["key"] == key:
+                    return
+                # Only the reader key changed. Keep the higher reference.
+                count = previous
     if not remember:
         return
-    snapshot = {"key": key, "count": row["count"]}
+    snapshot = {"key": key, "count": count}
     if releases is not None:
         snapshot["releases"] = releases
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False) as out:
@@ -201,7 +210,7 @@ def inspect(browser, packages, slug, shared, fixtures=None, *, mirror=None):
             if value and not offline and stage in ("chapters", "reader"):
                 identity = path if stage == "chapters" else series[0]
                 trusted = stage == "chapters" or stages["chapters"]["status"] == "pass"
-                compare_count(ROOT / "build/sitecheck/counts" / slug, stage, identity, stages[stage],
+                compare_count(ROOT / "build/sitecheck/counts" / slug, stage, identity, stages[stage], slug=slug,
                               remember=mirror is None and trusted, releases=value[2] if stage == "chapters" else None)
             if stages[stage]["status"] == "review":
                 stages[stage]["elements"] = session.evidence()

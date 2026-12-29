@@ -22,7 +22,9 @@ If the main Comix site times out, fails to connect or has a server outage during
 
 When a server returns HTTP 429 or HTTP 503 with a valid `Retry-After` delay or date, the checker shows the earliest local time to try again. It remembers the longest wait in `build/sitecheck/limits/` using only a hashed domain and a numeric deadline. Starting a new check during the wait skips that domain. Both MangaDistrict editions share one wait. A rate limit never triggers a Comix mirror check. Offline tests leave live waits alone.
 
-The first successful live sample establishes a local count for each title and chapter. Later checks flag a drop of 20% or more for review. A new release starts a separate page count. A blocked request, an offline test or a shorter list cannot replace a known higher count for the same sample.
+The first successful live sample establishes a local count for each title and chapter. Later checks flag a drop of 20% or more for review. A new release starts a separate page count. Changing a trailing slash or the text after a Comix release ID keeps the previous page count for comparison. Different translation groups with separate release IDs and different volume paths stay separate.
+
+The checker can reuse an older page count when the original address still matches on the first successful check after updating. If the site already renamed that link, the checker starts a new comparison. A blocked request, an offline test or a shorter list cannot replace a known higher count for the same sample.
 
 The checker also flags a change if at least 20% of the previous release links disappear, even if the total grows. It ignores reordering and changes to the text after a Comix release ID. For example, replacing two of ten releases triggers a review. The checker keeps the previous reference until the sample recovers or you reset it.
 

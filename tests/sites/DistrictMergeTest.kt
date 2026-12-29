@@ -123,6 +123,22 @@ internal suspend fun districtEditions(source: HttpSource, prefs: Map<String, Pre
         check(source.getMangaUpdate(title, chapters, true, false).chapters === chapters)
         check(source.getMangaUpdate(title, chapters, false, true).manga === title)
 
+        // Keep the selected artwork if an edition still publishes it, but
+        // update its query and let a new poster replace a retired one.
+        val poster = "https://cdn.mangadistrict.com/thumbnail/river.webp"
+        check(title.thumbnail_url == poster)
+        modify = { slug, html ->
+            html.replace("river.webp", if (slug == official.first) "river.webp?revision=2" else "new.webp")
+        }
+        val revised = source.getMangaUpdate(title, chapters, true, false)
+        check(revised.manga.thumbnail_url == "$poster?revision=2" && revised.chapters === chapters)
+        modify = { _, html -> html.replace("river.webp", "new.webp") }
+        val changed = source.getMangaUpdate(revised.manga, chapters, true, true)
+        check(changed.manga.thumbnail_url == poster.replace("river.webp", "new.webp"))
+        check(changed.chapters.map { it.url } == chapters.map { it.url })
+        modify = { _, html -> html.replace("og:image", "missing") }
+        val withoutArt = source.getMangaUpdate(changed.manga, chapters, true, false)
+        check(withoutArt.manga.thumbnail_url == changed.manga.thumbnail_url && title.thumbnail_url == poster)
         modify = { slug, html ->
             val extra = if (slug == uncensored.first) " · 강" else ""
             html.replace("</h1>", "</h1><div class='mtp-alt'><p class='mtp-clamp-body'>The River · River, Run$extra</p></div>")

@@ -116,6 +116,7 @@ test('MangaFire does not turn empty srcset entries, loading icons or off-site ar
     }
     assert.equal(catalog('src="" srcset=""'), '');
     assert.equal(catalog('src="/loading.gif" data-src="data:image/gif;base64,blank"'), '');
+    assert.equal(catalog('data-original="/images/poster/placeholder.avif?size=2" src="' + posterThumb + '"'), poster);
     assert.equal(catalog('src="//bad.invalid/images/poster/fake.webp" data-src="' + posterThumb + '"'), poster);
     assert.equal(catalog('src="/covers/other.webp"'), base + '/covers/other.webp?mf_cover=1.6.13');
     assert.equal(catalog('srcset="' + posterThumb + ' 2x, https://mfcdn.nl/images/poster/other@50.webp 1x"'), poster);

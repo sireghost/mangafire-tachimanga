@@ -294,6 +294,13 @@ private class DistrictChecks(
         check(fullCover.thumbnail_url == "https://cdn.mangadistrict.com/thumbnail/river-full.webp")
         html = series
         check(source.getMangaUpdate(fullCover, emptyList(), true, false).manga.thumbnail_url == fullCover.thumbnail_url)
+        val rotating = source.getMangaUpdate(fullCover, emptyList(), true, false).manga
+        rotating.thumbnail_url = fullCover.thumbnail_url + "?revision=1"
+        html = series.replace("river.webp", "river.webp?revision=2")
+        val fresh = source.getMangaUpdate(rotating, emptyList(), true, false).manga
+        check(fresh.thumbnail_url == "https://cdn.mangadistrict.com/thumbnail/river.webp?revision=2")
+        html = series.replace("river.webp", "loading.avif")
+        check(source.getMangaUpdate(fresh, emptyList(), true, false).manga.thumbnail_url == fresh.thumbnail_url)
         html = series.replace("/thumbnail/river.webp", "/thumbnail/new-artwork.webp")
         check(source.getMangaUpdate(fullCover, emptyList(), true, false).manga.thumbnail_url ==
             "https://cdn.mangadistrict.com/thumbnail/new-artwork.webp")
@@ -525,6 +532,7 @@ private class DistrictChecks(
         }
         val chapter = "chapter-9-5/"
         var changedAuthor = false
+        var artwork = "river.webp"
         var slowList = false
         val rendered = mutableSetOf<String>()
         browser.route = { url, tick ->
@@ -539,7 +547,7 @@ private class DistrictChecks(
                     if (tick == 3) rendered.add(address)
                     val credit = if (changedAuthor && address == path) "Writer B" else "Writer A"
                     val page = series.replace(path, address).replace("The River", editions.getValue(address).first)
-                        .replace("Writer A", credit)
+                        .replace("Writer A", credit).replace("river.webp", artwork)
                     if (slowList && tick == 0 && (!strictMerge || address == path))
                         page.replace("data-cur=", "aria-busy='true' data-cur=")
                         .replace("Example Scans", "Loading") else page
@@ -592,8 +600,13 @@ private class DistrictChecks(
                 check(pages.size == 3 && pages.first().imageUrl ==
                     "https://cdn.mangadistrict.com/images/${release.url.substringAfter("/series/")}first.jpg")
             }
+            slowList = false
+            artwork = "replacement.webp?revision=2"
+            val saved = source.getMangaUpdate(title, list, true, false).manga
+            check(saved.thumbnail_url == "https://cdn.mangadistrict.com/thumbnail/$artwork")
+            artwork = "loading.avif"
+            check(source.getMangaUpdate(saved, list, true, false).manga.thumbnail_url == saved.thumbnail_url)
             if (strictMerge) {
-                slowList = false
                 changedAuthor = true
                 rejects("credits") { source.getMangaUpdate(title, list, true, true) }
                 check(search().map { it.url }.toSet() == editions.keys)

@@ -20,7 +20,7 @@ function makeMangaFireReader(options) {
             const url = new URL(raw, location.origin);
             if (url.protocol !== 'https:' || url.port || url.username || url.password ||
                 (url.hostname !== 'mangafire.to' && !cdn.test(url.hostname)) || url.pathname === '/' ||
-                /\/(?:blank|placeholder|loading|transparent)\.(?:png|gif|webp|svg|jpe?g)$/i.test(url.pathname)) return null;
+                /\/(?:blank|placeholder|loading|transparent)\.(?:png|gif|webp|svg|jpe?g|avif)$/i.test(url.pathname)) return null;
             return url;
         } catch (_) { return null; }
     };

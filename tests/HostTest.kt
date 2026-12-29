@@ -22,6 +22,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import org.json.JSONArray
@@ -439,6 +441,57 @@ private suspend fun checkSettings(app: Application, factory: SourceFactory) {
     check(!playback.requests.last().second.has("previous"))
 }
 
+private suspend fun checkMergedAddresses() {
+    // An edition can redirect while the old link still exists and retire it
+    // later. The next refresh should start at the verified destination.
+    for (other in listOf("cd34", "ab12")) {
+        val original = listOf("/title/ab12-river", "/title/$other-river-official")
+        val renamed = listOf("/title/ab12-brook", "/title/$other-brook-official")
+        val book = SManga.create().apply {
+            url = original.joinToString("|", prefix = "merged:")
+            title = "River"
+            memo = JsonObject(mapOf("host" to JsonPrimitive("preserve")))
+        }
+        var allowed = original
+        var redirects = renamed
+        val visits = mutableListOf<String>()
+        val source = MangaFire(Edition.EN, Browser { url, _ ->
+            val address = url.removePrefix(SITE)
+            visits.add(address)
+            val index = allowed.indexOf(address)
+            if (index < 0) throw IOException("Retired edition link")
+            val title = if (index == 0) "River" else "River (Official)"
+            JSONObject().put("info", JSONObject().put("url", redirects[index]).put("title", title))
+        })
+        val moved = source.getMangaUpdate(book, emptyList(), true, false).manga
+        check(moved.url == book.url && source.getMangaUrl(book) == SITE + original.first())
+        check(source.getMangaUrl(moved) == SITE + renamed.first()) { "WebView still opens a retired edition" }
+        check(moved.memo["host"] == book.memo["host"])
+        allowed = renamed
+        redirects = original
+        val restored = source.getMangaUpdate(moved, emptyList(), true, false).manga
+        check(restored.url == book.url && source.getMangaUrl(restored) == SITE + original.first())
+        check(restored.memo == book.memo && visits == original + renamed)
+        // A stored navigation hint must never change the series ID or
+        // cause an off-site visit, even after restoring an older backup.
+        for (invalid in listOf("https://example.invalid/title/ab12-river", "/title/z99-river",
+            "/title/ab12-river/chapter/1", "/title/ab12-river?extra=1", original.last())) {
+            val hint = JsonObject(mapOf(original.first() to JsonPrimitive(invalid)))
+            restored.memo = JsonObject(mapOf("mangafireweb.currentEditions" to hint))
+            check(source.getMangaUrl(restored) == SITE + original.first())
+        }
+        if (other == "ab12") {
+            // Different editions can share the title ID. A redirect to a
+            // sibling must never silently turn two editions into one.
+            allowed = original
+            redirects = listOf(renamed[0], renamed[0])
+            rejects { source.getMangaUpdate(book, emptyList(), true, false) }
+            redirects = original.reversed()
+            rejects { source.getMangaUpdate(book, emptyList(), true, false) }
+        }
+    }
+}
+
 private suspend fun checkRenamedEditions() {
     // Two editions can use the same release IDs. A chapter first seen after
     // the first redirect must keep its address through the next rename.
@@ -537,6 +590,23 @@ private suspend fun checkTitleMerge(app: Application) {
     check(update.chapters.size == 4)
     check(update.chapters.any { it.scanlator == "official" })
     check(update.chapters.any { it.scanlator == "official · uncensored" })
+    val replacement = cover.replace("example.webp", "new.webp")
+    val revised = "$cover&revision=2"
+    official.put("cover", replacement)
+    uncensored.put("cover", revised)
+    val renewed = source.getMangaUpdate(update.manga, update.chapters, true, false)
+    check(renewed.manga.thumbnail_url == revised && renewed.chapters === update.chapters)
+    uncensored.remove("cover")
+    val changed = source.getMangaUpdate(renewed.manga, update.chapters, true, false)
+    check(changed.manga.thumbnail_url == replacement && update.manga.thumbnail_url == cover)
+    official.put("cover", "https://invalid.example/unrelated.webp")
+    check(source.getMangaUpdate(changed.manga, emptyList(), true, false).manga.thumbnail_url == replacement)
+    val single = SManga.create().apply { url = official.getString("url"); title = "Example"; thumbnail_url = cover }
+    check(source.getMangaUpdate(single, emptyList(), true, false).manga.thumbnail_url == cover)
+    single.thumbnail_url = "https://invalid.example/saved.webp"
+    check(source.getMangaUpdate(single, emptyList(), true, false).manga.thumbnail_url == null)
+    official.put("cover", cover)
+    uncensored.put("cover", cover)
     partial = true
     rejects { source.getMangaUpdate(found.mangas.single(), update.chapters, true, true) }
     for ((one, two) in listOf("Example" to "Example", "Example" to "Example! (Official)",
@@ -618,6 +688,7 @@ fun main(args: Array<String>) = runBlocking {
     checkRefreshGuards()
     checkRenamedManga()
     checkRenamedEditions()
+    checkMergedAddresses()
     println("Passed reordered history fallback, relative dates, saved release protection and series identity checks.")
 
     val playback = Playback()

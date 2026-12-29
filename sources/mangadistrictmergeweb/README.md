@@ -40,6 +40,8 @@ Every contributing series keeps its original chapter URL. The chapter list is so
 
 If two editions share the same label, the chapter list adds a distinguishing suffix. When the website changes the order of the cards, the same set of series keeps the same address. Existing merged titles keep their previously saved address.
 
+A details refresh checks the current covers from the contributing editions. When two covers are equally suitable, it favors the existing artwork with the latest link. If the website replaces that artwork, a new cover can take its place. If no edition supplies a cover, the extension can keep the previous link.
+
 Both direct loading and WebView can reuse complete chapter lists from the credit check for one first open within 30 seconds. In WebView, the visible release count must match every row. If any list is incomplete, the search can finish with the title details and the extension loads the chapters on open.
 
 A saved refresh checks every contributing series again. If at least 20% of an edition’s saved releases disappear, the extension rechecks just that edition once. This works even if new chapters take their place. An empty saved edition, conflicting release lists or conflicting credits stop the refresh. Check the listings in WebView and try again later.

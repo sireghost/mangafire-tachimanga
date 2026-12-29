@@ -9,6 +9,12 @@ const reader = series + '/1004-chapter-7';
 const html = name => fixture('comix', name);
 const numbers = n => Array.from({length: n}, (_, i) => i + 1);
 
+test('Comix skips AVIF placeholders without dropping the actual poster', () => {
+    const view = open('series', html('series'), series);
+    view.document.querySelector('.mpage__poster img').setAttribute('data-original', '/images/covers/loading.avif');
+    assert.equal(view.step().info.cover, 'https://comix.li/images/covers/bb/11/ocean.jpg');
+});
+
 test('Comix keeps the series title and validated cover if poster classes change', () => {
     const page = html('series').replace('mpage__title', 'new-title').replace('mpage__poster', 'new-poster');
     const view = open('series', page, series);

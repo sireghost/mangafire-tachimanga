@@ -161,6 +161,13 @@ internal suspend fun toonGod(source: HttpSource, prefs: Map<String, Preference>,
         check(source.getMangaUpdate(direct, data.chapters, false, false).chapters === data.chapters)
         check(WebView.visited.size == before + 1)
         check(source.getMangaUpdate(direct, data.chapters, true, false).chapters === data.chapters)
+        browser.html = series.replace("summary_image", "loading").replace("og:image", "missing")
+        val withoutArt = source.getMangaUpdate(data.manga, data.chapters, true, false)
+        check(withoutArt.manga.thumbnail_url == cover && withoutArt.chapters === data.chapters)
+        browser.html = series.replace("/03/winter", "/03/river")
+        check(source.getMangaUpdate(withoutArt.manga, data.chapters, true, false).manga.thumbnail_url ==
+            cover.replace("winter", "river"))
+        browser.html = series
         val statuses = mapOf(
             "Completed" to SManga.COMPLETED, "Canceled" to SManga.CANCELLED,
             "On Hold" to SManga.ON_HIATUS, "Upcoming" to SManga.UNKNOWN,

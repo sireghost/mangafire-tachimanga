@@ -28,7 +28,7 @@ function createWebReader(options) {
     const asset = (raw, cover) => {
         const url = resolve(raw);
         if (!url || url.pathname === '/' ||
-            /\/(?:blank|loading|transparent|placeholder)\.(?:png|gif|webp|svg|jpe?g)$/i.test(url.pathname)) return '';
+            /\/(?:blank|loading|transparent|placeholder)\.(?:png|gif|webp|svg|jpe?g|avif)$/i.test(url.pathname)) return '';
         // Skip bad candidates while a valid alternative is still available.
         // Keep these checks aligned with imageUrl in Mapping.kt, which also
         // validates the final list before the host receives any pages.

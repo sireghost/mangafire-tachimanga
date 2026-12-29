@@ -63,10 +63,12 @@ internal fun chapterPath(input: String, parent: String? = null): String? {
 }
 
 private val comixImageHost = Regex("""[a-z0-9-]+\.[a-z0-9-]+\.site""")
+private val coverPlaceholder = Regex("""(?i)/(?:blank|loading|transparent|placeholder)\.(?:png|gif|webp|svg|jpe?g|avif)$""")
 internal fun imageUrl(value: String?, page: Boolean): String? {
     val url = value?.toHttpUrlOrNull() ?: return null
     if (!url.isHttps || url.port != 443 || url.username.isNotEmpty() || url.password.isNotEmpty() ||
         url.encodedPath == "/") return null
+    if (!page && coverPlaceholder.containsMatchIn(url.encodedPath)) return null
     val host = url.host
     fun under(domain: String) = host == domain || host.endsWith(".$domain")
     val valid = when (SERIES) {
@@ -81,10 +83,16 @@ internal fun imageUrl(value: String?, page: Boolean): String? {
     return if (valid) url.toString() else null
 }
 
-private fun coverQuality(url: String): Int = when {
-    url.contains("-full.", true) || url.contains("/full/", true) -> 3
-    url.contains("/thumbnail/", true) -> 1
-    else -> 2
+private fun coverPath(url: String) = url.substringBefore('?').substringBefore('#')
+private fun artwork(url: String) = coverPath(url).replace("-full.", ".")
+
+private fun coverQuality(url: String): Int {
+    val path = coverPath(url)
+    return when {
+        path.contains("-full.", true) || path.contains("/full/", true) -> 3
+        path.contains("/thumbnail/", true) -> 1
+        else -> 2
+    }
 }
 
 internal fun preferCover(first: String?, other: String?, full: Boolean): String? {
@@ -95,13 +103,25 @@ internal fun preferCover(first: String?, other: String?, full: Boolean): String?
     return if (improve) other else first
 }
 
-// Some detail pages only repeat the thumbnail. Preserve the observed full
-// variant of that same artwork, but let a changed poster replace it.
+// Only keep a saved link if the source still accepts its host. A missing
+// poster can be temporary. Prefer fresh links when a site changes its query.
 internal fun refreshedCover(previous: String?, current: String?, full: Boolean): String? {
     val old = imageUrl(previous, false) ?: return current
     if (current.isNullOrBlank()) return old
-    fun stem(url: String) = url.substringBefore('?').substringBefore('#').replace("-full.", ".")
-    return if (stem(old) == stem(current)) preferCover(current, old, full) else current
+    if (SERIES != "series" || artwork(old) != artwork(current)) return current
+    if ('?' in old && old.substringAfter('?') != current.substringAfter('?', "")) return current
+    // A MangaDistrict detail page can repeat only the smaller variant.
+    return preferCover(current, old, full)
+}
+
+internal fun mergedCover(previous: String?, editions: List<SManga>, full: Boolean): String? {
+    // Break ties in favor of the existing artwork when it is still offered.
+    // The old URL must not outvote a replacement from the current editions.
+    val covers = editions.mapNotNull { it.thumbnail_url }
+    val prior = previous?.let(::artwork)
+    val matching = covers.firstOrNull { artwork(it) == prior }
+    val best = covers.fold(matching) { selected, cover -> preferCover(selected, cover, full) }
+    return refreshedCover(previous, best, full)
 }
 
 internal fun mapTitle(item: JSONObject, full: Boolean) = SManga.create().apply {

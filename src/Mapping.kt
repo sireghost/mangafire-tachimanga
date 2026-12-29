@@ -11,7 +11,7 @@ import java.util.Locale
 private val seriesLink = Regex("""(/title/[A-Za-z0-9]+(?:-[^/?#\\]+)?)(?:/chapter/[A-Za-z0-9_-]+)?/?""")
 private val chapterLink = Regex("""(/title/[A-Za-z0-9]+(?:-[^/?#\\]+)?)/chapter/[A-Za-z0-9_-]+/?""")
 private val cdn = Regex("""(?:[a-z0-9-]+\.)*mfcdn\d*\.(?:nl|xyz)""")
-private val placeholder = Regex("""(?i)/(?:blank|loading|transparent|placeholder)\.(?:png|gif|webp|svg|jpe?g)$""")
+private val placeholder = Regex("""(?i)/(?:blank|loading|transparent|placeholder)\.(?:png|gif|webp|svg|jpe?g|avif)$""")
 // This is part of Tachimanga's saved title identity. Do not bump it with
 // the extension version or existing entries can appear as new manga.
 internal const val COVER_VARIANT = "?mf_cover=1.6.13"
@@ -70,6 +70,16 @@ internal fun assetUrl(input: String?): String? {
     if (url.host != "mangafire.to" && !cdn.matches(url.host)) return null
     if (url.encodedPath == "/" || placeholder.containsMatchIn(url.encodedPath)) return null
     return url.toString()
+}
+
+internal fun mergedCover(previous: String?, editions: List<SManga>): String? {
+    val saved = assetUrl(previous)
+    val covers = editions.mapNotNull { it.thumbnail_url }
+    // Preserve the artwork across edition reordering, using the current
+    // link even when only its query changed. Keep a valid fallback on a miss.
+    fun path(url: String) = url.substringBefore('?').substringBefore('#')
+    val prior = saved?.let(::path)
+    return covers.firstOrNull { path(it) == prior } ?: covers.firstOrNull() ?: saved
 }
 
 // Different Tachimanga releases return a JSON value or a JSON-quoted string.

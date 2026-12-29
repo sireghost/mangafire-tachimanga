@@ -142,6 +142,15 @@ internal suspend fun comix(source: HttpSource, prefs: Map<String, Preference>, f
         check(title.genre == "Adventure, Fantasy, Full Color")
         check(title.description == "Two sailors find a hidden island.")
         check(browser.current.toString() == domains.first() + path)
+        val poster = "https://comix.li/images/covers/bb/11/ocean.jpg"
+        check(title.thumbnail_url == poster)
+        browser.html = fixture("comix", "series").replace("mpage__poster", "loading")
+        val withoutArt = source.getMangaUpdate(title, emptyList(), true, false).manga
+        check(withoutArt.thumbnail_url == poster)
+        browser.html = fixture("comix", "series").replace("ocean.jpg", "new-art.jpg")
+        check(source.getMangaUpdate(withoutArt, emptyList(), true, false).manga.thumbnail_url ==
+            poster.replace("ocean.jpg", "new-art.jpg"))
+        browser.html = fixture("comix", "series")
         val finished = browser.html.replace("Releasing", "Finished")
         browser.html = finished.replace(">Finished</span>", ">Finished</span>" +
             "<span class='mpage__badge mpage__badge--incomplete'>Incomplete · 410 / 412</span>")

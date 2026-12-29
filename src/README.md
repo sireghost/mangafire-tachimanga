@@ -23,6 +23,8 @@ Open the settings for **MangaFire Web** in the language you use. Each language s
 
 After changing release settings, refresh the chapter list. If the site renames a title, the extension keeps the existing chapter addresses for progress and opens the updated links when their series and release IDs match. Merged titles track each edition separately, including chapters added between two renames.
 
+On a details refresh, a merged title saves each edition’s verified destination for future refreshes and WebView. The library address stays the same. If two editions now lead to the same listing or one takes another’s address, the refresh stops. Check the listings in WebView before making changes to your library.
+
 For an unfiltered edition with at least two saved releases, the extension checks again if at least 20% of those releases disappear. New chapters can hide a loss in the total count, so it compares release IDs. Conflicting lists stop the refresh.
 
 ## What it supports

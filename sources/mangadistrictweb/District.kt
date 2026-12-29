@@ -248,7 +248,7 @@ private val SINGLE_PAGER = QueryParser.parse("#single-pager")
 private val PAGER_OPTIONS = QueryParser.parse("option")
 private data class ChapterData(val url: String, val name: String, val date: String, val scanlator: String)
 
-private val placeholder = Regex("""(?i)(?:^|/)(?:blank|loading|transparent|placeholder)\.(?:png|gif|webp|svg|jpe?g)(?:[?#]|$)""")
+private val placeholder = Regex("""(?i)(?:^|/)(?:blank|loading|transparent|placeholder)\.(?:png|gif|webp|svg|jpe?g|avif)(?:[?#]|$)""")
 private val verification = Regex("""(?i)just a moment|security verification|attention required|checking your browser""")
 private val blocked = Regex("""(?i)^(?:403|404|429|5\d\d)\b|access denied|too many requests|page not found""")
 

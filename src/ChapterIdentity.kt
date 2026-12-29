@@ -10,6 +10,7 @@ import kotlinx.serialization.json.JsonPrimitive
 // Only follow the same series ID and (for a reader) the same release ID.
 private const val LIVE_PATH = "mangafireweb.currentPath"
 private const val EDITION_PATH = "mangafireweb.editionPath"
+private const val LIVE_EDITIONS = "mangafireweb.currentEditions"
 internal fun String.releaseId() = trimEnd('/').substringAfterLast('/')
 
 internal fun SManga.liveSeriesPath(saved: String): String {
@@ -23,6 +24,31 @@ internal fun SManga.retainIdentity(saved: SManga, path: String) {
     val previous = saved.memo - LIVE_PATH
     memo = if (current != null && current != path) JsonObject(previous + (LIVE_PATH to JsonPrimitive(current)))
         else JsonObject(previous)
+}
+
+// Two editions may share a title ID. A changed slug must never claim a
+// sibling's address, even when both redirects carry that same ID.
+internal fun independentEditions(previous: List<String>, current: List<String>): Boolean {
+    if (previous == current) return true
+    val known = previous.toHashSet()
+    return current.size == previous.size && current.toSet().size == current.size &&
+        current.indices.all { current[it] == previous[it] || current[it] !in known }
+}
+
+internal fun SManga.liveEditions(paths: List<String>): List<String> {
+    val saved = memo[LIVE_EDITIONS] as? JsonObject ?: return paths
+    val live = paths.map { path ->
+        val next = (saved[path] as? JsonPrimitive)?.content ?: return@map path
+        if (seriesPath(next) != next || next.substringBefore('-') != path.substringBefore('-')) return paths
+        next
+    }
+    return if (independentEditions(paths, live)) live else paths
+}
+
+internal fun SManga.retainEditions(saved: SManga, paths: List<String>, live: List<String>) {
+    val changes = paths.indices.filter { live[it] != paths[it] }.associate { paths[it] to JsonPrimitive(live[it]) }
+    val previous = saved.memo - LIVE_EDITIONS
+    memo = if (changes.isEmpty()) JsonObject(previous) else JsonObject(previous + (LIVE_EDITIONS to JsonObject(changes)))
 }
 
 internal fun SChapter.liveChapterPath(): String {

@@ -7,6 +7,15 @@ export function madaraCases(open, slug, path, chapter, series, reader) {
     const listSelector = toon ? '.listing-chapters_wrap' : '#mtp-chapters';
     const countSelector = toon ? '.post-content_item:nth-child(5) .summary-content' : '.mtp-count';
     const rowSelector = toon ? '.wp-manga-chapter' : '.mtp-ch';
+    test(slug + ' prefers the actual cover to an AVIF loading image', () => {
+        const page = open('series', series, path);
+        const expected = page.document.querySelector('meta[property="og:image"]').getAttribute('content');
+        const art = page.document.createElement('div');
+        art.className = toon ? 'summary_image' : 'mtp-cover';
+        art.innerHTML = '<img data-original="/loading.avif?preview=1" src="/placeholder.avif">';
+        page.document.body.prepend(art);
+        assert.equal(page.step().info.cover, expected);
+    });
     test(slug + ' checks a visible range against the complete release count', () => {
         const page = open('series', series, path);
         const count = page.document.querySelector(countSelector);

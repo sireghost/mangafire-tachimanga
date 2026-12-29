@@ -1,5 +1,14 @@
 # Changelog
 
+## Covers and merged title links · 29 December 2026, fourth update
+
+Refresh **Browse → Extensions** and tap **Update** for each source you use. This includes the earlier December 29 fixes. Refresh a title’s details online to pick up a new cover or a renamed edition.
+
+- **MangaFire Web 1.6.20** remembers where each merged edition moved after a details refresh. WebView and later refreshes use those addresses while the saved library links stay the same. A refresh stops if two editions redirect to the same page or exchange addresses.
+- **MangaFire Web 1.6.20 and MangaDistrict Merge 1.6.11** can replace a retired cover on a merged title and pick up a fresh link for the same artwork.
+- **MangaDistrict Web 1.6.25 and MangaDistrict Merge** use a fresh cover link when the site changes its query, even if an older link advertised a larger image.
+- **Comix Web 1.6.12, ToonGod Web 1.6.12 and MangaFire Web** can keep a previous cover link when the new details omit a usable poster. All five sources skip AVIF loading images.
+
 ## Late reader images · 29 December 2026, third update
 
 Refresh **Browse → Extensions** and tap **Update**. The update includes the earlier December 29 fixes. If a chapter ended early, reopen it online to request its page list again.

@@ -298,7 +298,7 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
         if (returnedPath == null || !sameTitle(regularPath, returnedPath)) throw IOException("Unexpected $name series change.")
         val details = if (fetchDetails) mapTitle(info, true).apply {
             if (IS_COMIX) retainComixTitle(manga, regularPath)
-            if (SERIES == "series") thumbnail_url = refreshedCover(manga.thumbnail_url, thumbnail_url, saved.fullCovers)
+            thumbnail_url = refreshedCover(manga.thumbnail_url, thumbnail_url, saved.fullCovers)
             if (SERIES == "series" && saved.showAliases) appendDistrictAliases(listOf(info))
         } else manga
         if (!fetchChapters) return SMangaUpdate(details, chapters)
@@ -357,10 +357,7 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
         if (editions.map { exactMergeKey(it.title) }.distinct().size != 1 || !mergeCreditsMatch(editions))
             throw IOException("The titles or credits of these editions no longer match. Check them in WebView.")
         val details = if (!fetchDetails) manga else {
-            val full = saved.fullCovers
-            val cover = editions.fold(imageUrl(manga.thumbnail_url, false)) { best, item ->
-                preferCover(best, item.thumbnail_url, full)
-            }
+            val cover = mergedCover(manga.thumbnail_url, editions, saved.fullCovers)
             mergedDetails(manga.url, manga.title, editions, cover).apply {
                 if (saved.showAliases) appendDistrictAliases(payloads.map { it.getJSONObject("info") })
             }

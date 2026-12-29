@@ -216,7 +216,10 @@ internal class MangaFire(
             result = readPage("$baseUrl$live", request, chapters)
         }
         val metadata = checkedInfo(result, path)
-        val info = if (fetchDetails) parseManga(metadata, true).apply { retainIdentity(manga, path) } else manga
+        val info = if (fetchDetails) parseManga(metadata, true).apply {
+            retainIdentity(manga, path)
+            if (thumbnail_url == null) thumbnail_url = assetUrl(manga.thumbnail_url)
+        } else manga
         if (!fetchChapters) return SMangaUpdate(info, chapters)
         val rows = result.getJSONArray("chapters")
         if (rows.length() == 0 && chapters.isNotEmpty())
@@ -243,25 +246,30 @@ internal class MangaFire(
         paths: List<String>,
     ): SMangaUpdate {
         val saved = editionHistory(paths, chapters)
+        val requested = manga.liveEditions(paths)
         val payloads = coroutineScope {
-            paths.map { path -> async {
+            paths.mapIndexed { index, path -> async {
                 val query = options("series").put("chapters", fetchChapters)
                 if (fetchChapters) query.put("savedCount", saved.getValue(path).size)
-                readPage("$baseUrl$path", query, if (fetchChapters) saved.getValue(path) else emptyList())
+                readPage(baseUrl + requested[index], query, if (fetchChapters) saved.getValue(path) else emptyList())
             } }.awaitAll()
         }
-        payloads.forEachIndexed { index, payload ->
-            checkedInfo(payload, paths[index])
+        val live = payloads.mapIndexed { index, payload ->
+            val info = checkedInfo(payload, paths[index])
             if (fetchChapters && payload.getJSONArray("chapters").length() == 0 &&
                 saved.getValue(paths[index]).isNotEmpty())
                 throw IOException("MangaFire returned no releases for a saved edition. Please retry.")
+            seriesPath(info.getString("url")) ?: throw IOException("Invalid MangaFire series link.")
         }
+        if (!independentEditions(paths, live) || !independentEditions(requested, live))
+            throw IOException("MangaFire redirected one edition to another. Check the titles in WebView.")
         val details = if (!fetchDetails) manga else {
             val mapped = payloads.map { parseManga(it.getJSONObject("info"), true) }
             SManga.create().apply {
                 url = manga.url
+                retainEditions(manga, paths, live)
                 title = manga.title
-                thumbnail_url = manga.thumbnail_url ?: mapped.firstOrNull { !it.thumbnail_url.isNullOrBlank() }?.thumbnail_url
+                thumbnail_url = mergedCover(manga.thumbnail_url, mapped)
                 author = mapped.mapNotNull { it.author?.takeIf(String::isNotBlank) }.distinct().joinToString(", ").ifBlank { null }
                 artist = mapped.mapNotNull { it.artist?.takeIf(String::isNotBlank) }.distinct().joinToString(", ").ifBlank { null }
                 genre = mapped.mapNotNull { it.genre?.takeIf(String::isNotBlank) }.flatMap { it.split(", ") }
@@ -275,12 +283,11 @@ internal class MangaFire(
         val dates = ChapterDates(System.currentTimeMillis(), chapters)
         val current = payloads.flatMapIndexed { i, payload ->
             val info = payload.getJSONObject("info")
-            val path = seriesPath(info.getString("url")) ?: throw IOException("Invalid MangaFire series link.")
             val links = ChapterIdentity(paths[i], saved.getValue(paths[i]))
             val edition = editionLabel(info.getString("title"))
             val rows = payload.getJSONArray("chapters")
             (0 until rows.length()).map { index ->
-                parseChapter(rows.getJSONObject(index), path, dates, links).apply {
+                parseChapter(rows.getJSONObject(index), live[i], dates, links).apply {
                     rememberEdition(paths[i])
                     scanlator = editionScanlator(scanlator, edition)
                 }
@@ -305,7 +312,7 @@ internal class MangaFire(
         }
     }
 
-    override fun getMangaUrl(manga: SManga) = baseUrl + (mergedSeriesPaths(manga.url)?.firstOrNull()
+    override fun getMangaUrl(manga: SManga) = baseUrl + (mergedSeriesPaths(manga.url)?.let { manga.liveEditions(it).first() }
         ?: seriesPath(manga.url)?.let { manga.liveSeriesPath(it) } ?: "/browse")
     override fun getChapterUrl(chapter: SChapter) = baseUrl + if (validChapter(chapter.url)) chapter.liveChapterPath() else ""
 

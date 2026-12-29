@@ -1,6 +1,7 @@
 // Responsive image candidates can be larger than the preview WebKit selects
 // for a small card. Keep the site's source order and validate every address.
 const imageSets = ['data-srcset', 'data-lazy-srcset', 'data-original-srcset', 'srcset'];
+const imageDescriptor = /^(?:\d+w|(?:\d*\.)?\d+(?:[Ee][+-]?\d+)?x)$/;
 function responsiveImage(img, accept, largest) {
     'use strict';
     const picture = img.parentElement?.tagName === 'PICTURE' && img.parentElement;
@@ -11,18 +12,32 @@ function responsiveImage(img, accept, largest) {
             const entries = element.getAttribute(key)?.trim();
             if (!entries) continue;
             let best = null;
-            // Commas can occur inside an image URL, including crop parameters.
-            for (const match of entries.matchAll(/(?:^|,\s*)(\S+)\s+(\d+(?:\.\d+)?)[wx]\s*(?=,|$)/g)) {
-                const size = Number(match[2]);
-                if (!(size > 0) || (best && (largest === false ? size >= best.size : size <= best.size))) continue;
-                const url = accept(match[1]);
+            // Read a URL up to whitespace, including crop parameters and data
+            // URLs. Only a trailing comma separates a descriptor-free 1x URL.
+            const tokens = /[^\s,]\S*/g;
+            let token;
+            while ((token = tokens.exec(entries))) {
+                let address = token[0], size = 1;
+                if (address.endsWith(',')) {
+                    let end = address.length;
+                    while (address[end - 1] === ',') end--;
+                    address = address.slice(0, end);
+                } else {
+                    const comma = entries.indexOf(',', tokens.lastIndex);
+                    const end = comma < 0 ? entries.length : comma;
+                    const descriptor = entries.slice(tokens.lastIndex, end).trim();
+                    tokens.lastIndex = end + 1;
+                    if (descriptor) {
+                        if (!imageDescriptor.test(descriptor)) continue;
+                        size = Number(descriptor.slice(0, -1));
+                        if (!Number.isFinite(size) || size <= 0) continue;
+                    }
+                }
+                if (best && (largest === false ? size >= best.size : size <= best.size)) continue;
+                const url = accept(address);
                 if (url) best = {url, size};
             }
             if (best) return best;
-            if (!/[\s,]/.test(entries)) {
-                const url = accept(entries);
-                if (url) return {url, size: 1};
-            }
         }
         return null;
     }

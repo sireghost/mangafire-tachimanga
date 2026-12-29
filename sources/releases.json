@@ -1,32 +1,32 @@
 {
   "mangafireweb": {
-    "version": "1.6.16",
-    "tag": "store-2026.12.28",
-    "apk": "8dfe5d06f9d5177abcc1e03f80139bb9cb38bc8cb1f2e5d77182f8a1a27bb041",
-    "jar": "4c1bf64a257f39f25d874705341c7a333149eac1b466b86a10ec89abe6750c50"
+    "version": "1.6.17",
+    "tag": "store-2026.12.29",
+    "apk": "85bbeaeddd20e8794736ea89ab091510f81904eefeed29637175ac984a850283",
+    "jar": "973c171e3103e85d07c45fb65202e194957bd7e660abbb1177a7158204cedfae"
   },
   "comixweb": {
-    "version": "1.6.8",
-    "tag": "store-2026.12.28",
-    "apk": "db1aec1ae045c879cf1f7c5bc1c6d6bb158fcbd7663ffb00b90e83ef08dffb5a",
-    "jar": "ccc1a4960616d712d5b6942eda9d5ebee9483bd0a6723a37905d0e2ee3a10593"
+    "version": "1.6.9",
+    "tag": "store-2026.12.29",
+    "apk": "9aa9d5e16323fbd432d41524f5193127979d6671cfab27af65c6ef268e10f578",
+    "jar": "6853ebd96aba953698ba9c9b28b44adca8cea27aeeab934d9ce6bfdc4b7e2292"
   },
   "mangadistrictmergeweb": {
-    "version": "1.6.7",
-    "tag": "store-2026.12.28",
-    "apk": "e9058a665cf556023862467ae08c789e06993e7599082339f68acbed85937367",
-    "jar": "887fbc9d45d20b75dedb9f6e1de204d4cbaa9afaa4ab8f7988a0a80b857c6f7e"
+    "version": "1.6.8",
+    "tag": "store-2026.12.29",
+    "apk": "b4208ba4ad6b15071387c64c97d94541785d81e902ae15b7b1c536c5ea1459ed",
+    "jar": "7e6c54946c2a1126bc5743679ca44ac508a9daecc2d0d4541e2bc14d8428acf0"
   },
   "mangadistrictweb": {
-    "version": "1.6.21",
-    "tag": "store-2026.12.28",
-    "apk": "ae1ed8b5501eadc51469585d9c5df550509723e85a1605c9e5d16b0f904874c6",
-    "jar": "d4a4a5a74ba6f656de0765f51e24690cb5aee4562b49e0b6728941568752b507"
+    "version": "1.6.22",
+    "tag": "store-2026.12.29",
+    "apk": "3571dbb508ba1a852bd315afe8366eee3a119d790ad5306e93d534ab30a82ef4",
+    "jar": "3fb5589e0e2a0e42ce1e4cdd057a9279b78ce2ff01118080d5bfc5207b167429"
   },
   "toongodweb": {
-    "version": "1.6.8",
-    "tag": "store-2026.12.28",
-    "apk": "b8f068da0e91fe7cc9070d73a8d389e48f56796c87b7beadba3b67b4caaa0a4d",
-    "jar": "cd2e6dc06446f0e28a65e7db22824c01d2b7837907d139905552ce9fbd6102d1"
+    "version": "1.6.9",
+    "tag": "store-2026.12.29",
+    "apk": "3e49c1494378fa80f98e517cc60997bdab658dc976be82794b4defe34c72b005",
+    "jar": "fe171fb0aaa3cad1acab6dc02d30aa1a7ac03c82ebbdf2acdc57c2252248d1ca"
   }
 }

@@ -4,6 +4,7 @@ import base64
 import http.client
 import ipaddress
 import json
+import re
 import socket
 from time import monotonic
 from urllib.parse import urlsplit
@@ -63,10 +64,13 @@ def sample_asset(slug, url, page):
 
 def parser_error(message):
     # Website text can contain arbitrary strings. Discard it after classification.
-    message = str(message).lower()
-    if "429" in message or "too many requests" in message:
+    # A parser can report a bad image on page 403 or a link on page 429.
+    # Keep any actual HTTP status elsewhere in the message.
+    message = re.sub(r"\bon page \d+\b", "on page", str(message).lower())
+    if re.search(r"\b429\b", message) or "too many requests" in message:
         return Finding("blocked", "rate_limit")
-    if any(word in message for word in ("access", "verification", "refused", "403", "login", "sign in", "captcha")):
+    if re.search(r"\b403\b", message) or any(
+            word in message for word in ("access", "verification", "refused", "login", "sign in", "captcha")):
         return Finding("blocked", "access")
     if any(word in message for word in ("unavailable", "no longer available", "not found", "failed to load")):
         return Finding("unverified", "unavailable")
@@ -74,7 +78,11 @@ def parser_error(message):
         return Finding("unverified", "redirect")
     if "unrecognized page address" in message:
         return Finding("review", "image_address")
-    if "incomplete" in message or "missing image" in message or "single page" in message:
+    if "unrecognized comix chapter link" in message or "invalid chapter link" in message:
+        return Finding("review", "chapter_links")
+    if "no chapter section was found" in message or "no reader found" in message:
+        return Finding("review", "layout")
+    if any(word in message for word in ("incomplete", "missing image", "single page", "no readable pages")):
         return Finding("review", "incomplete")
     if any(word in message for word in ("unable to read", "layout changed", "could not read", "invalid chapter")):
         return Finding("review", "parser")
@@ -277,7 +285,11 @@ class Visit:
                 require([item["url"] for item in result["items"]] == [item["url"] for item in direct["items"]],
                         "mode_difference")
             elif action == "series":
-                require([item["url"] for item in result["chapters"]] == direct["chapterUrls"], "mode_difference")
+                # The same links can still display the wrong chapter names or
+                # translation groups. Compare them in order on the same document.
+                for field, column in (("url", "chapterUrls"), ("name", "chapterNames"),
+                                      ("scanlator", "chapterGroups")):
+                    require([item[field] for item in result["chapters"]] == direct[column], "mode_difference")
                 for key in ("url", "title", "author", "artist"):
                     require(result["info"].get(key) == direct["info"].get(key), "mode_difference")
                 require(bool(result["info"].get("cover")) == bool(direct["info"].get("cover")), "mode_difference")

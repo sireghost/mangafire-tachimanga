@@ -21,7 +21,7 @@ Open the settings for **MangaFire Web** in the language you use. Each language s
 | Retry missing titles | On | With All ratings and default filters, looks for an exact 18+ match when the first search page lacks one. |
 | Include alternative titles | Off | Adds the site’s other names below the synopsis on a details refresh. |
 
-After changing release settings, refresh the chapter list. If the site renames a title, the extension keeps the existing chapter addresses for progress and opens the updated links when their series and release IDs match.
+After changing release settings, refresh the chapter list. If the site renames a title, the extension keeps the existing chapter addresses for progress and opens the updated links when their series and release IDs match. Merged titles track each edition separately, including chapters added between two renames.
 
 ## What it supports
 

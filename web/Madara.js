@@ -22,7 +22,12 @@ function makeSiteReader(options, dom) {
 
     function credits(root) {
         const fields = {};
-        for (const row of all('.mtp-credit, .post-content_item', root)) {
+        // A related title can repeat the same credit markup below the book.
+        // Prefer the book's own credit block where the theme supplies one.
+        const block = root === document && one(toon ? '.summary_content' : '.mtp-credits');
+        const selector = '.mtp-credit, .post-content_item';
+        const scoped = block && all(selector, block);
+        for (const row of scoped?.length ? scoped : all(selector, root)) {
             const key = txt('dt, .summary-heading', row).toLowerCase().replace(/[^a-z]/g, '');
             const value = one('dd, .summary-content', row);
             if (root === document && key === 'chapters') chapterCounter = value;
@@ -108,7 +113,7 @@ function makeSiteReader(options, dom) {
 
     function info(fields) {
         const currentPath = clean(location.pathname);
-        const title = txt('h1.mtp-title, .post-title h1, h1');
+        const title = text(one('h1.mtp-title') || one('.post-title h1') || one('h1'));
         if (!title || !series(location.pathname)) return null;
         fields = fields || credits(document);
         const description = synopsis(fields, title);
@@ -130,18 +135,15 @@ function makeSiteReader(options, dom) {
         return details;
     }
 
-    function chapters() {
-        if (!options.chapters) {
-            const details = info();
-            return details ? done({info: details}) : wait('details');
-        }
-        const list = one('#mtp-chapters, .listing-chapters_wrap') || one('.page-content-listing');
+    function chapters(previewLimit = 0) {
+        const list = one('#mtp-chapters') || one('.listing-chapters_wrap') || one('.page-content-listing');
         if (!list || attr(list, 'aria-busy') === 'true') return wait('chapter list');
         // Read a live counter while the list loads. Re-read all metadata only
         // once the rows arrive, so delayed author, cover and title changes win.
         const header = txt('.mtp-count', list);
         const fields = !header && !chapterCounter?.isConnected ? credits(document) : null;
-        const count = (header || fields?.chapters || (chapterCounter?.isConnected ? text(chapterCounter) : '')).replace(/,/g, '');
+        const count = (header || fields?.chapters || (chapterCounter?.isConnected ? text(chapterCounter) : ''))
+            .replace(/,/g, '').replace(/^(?:(?:total\s+)?(?:chapters?|releases?)|total)\s*[:：]\s*/i, '');
         // A visible range can be smaller than the full list. Read the total,
         // including when the site only supplies a parenthesized count.
         const advertised = /^(?:(?:showing\s+)?(?:\d+\s*(?:[-–—]|to)\s*)?\d+\s*(?:of|\/)\s*)?(\d+)(?:\s+(?:chapters?|releases?))?$/i.exec(count)
@@ -151,6 +153,10 @@ function makeSiteReader(options, dom) {
             byVolume += Number(attr(node, 'data-count')) || 0;
         const expected = Math.max(byVolume, Number(advertised?.[1]) || 0);
         const nodes = list.querySelectorAll('.mtp-ch, .wp-manga-chapter');
+        // A search must not wait for chapters. Only take an already complete,
+        // explicitly counted list whose size matches the visible rows.
+        if (previewLimit && (!advertised || !expected || expected > previewLimit ||
+            Number(advertised[1]) !== expected || expected !== nodes.length)) return wait('chapter list');
         const incomplete = size => wait('chapter list (' + size + ' of ' + expected + ')', 200);
         // During loading there is no need to read each link, date and group
         // until there are enough rows. Check the unique count again afterward.
@@ -188,6 +194,12 @@ function makeSiteReader(options, dom) {
         if (!releases.size && advertised?.[1] !== '0' && !/no chapters|no releases/i.test(text(list))) return wait('chapter list');
         const rows = [...releases.values()];
         if (attr(list, 'data-cur') === 'asc' || (toon && ascending(rows))) rows.reverse();
+        if (previewLimit) {
+            // Same compact columns as the direct parser. Do not retain the DOM.
+            return done({info: details, chapterUrls: rows.map(row => row.url),
+                chapterNames: rows.map(row => row.name), chapterDates: rows.map(row => row.date),
+                chapterGroups: rows.map(row => row.scanlator)});
+        }
         return done({info: details, chapters: rows});
     }
 
@@ -238,7 +250,15 @@ function makeSiteReader(options, dom) {
         if (one('.chapter-protected, form.post-password-form, .chapter-login-required'))
             return error('This chapter requires access on the website.');
         if (options.action === 'catalog') return catalog();
-        if (options.action === 'series') return chapters();
+        if (options.action === 'series') {
+            if (options.chapters) return chapters();
+            if (!toon && options.previewLimit > 0) {
+                const preview = chapters(options.previewLimit);
+                if (preview.state === 'done') return preview;
+            }
+            const details = info();
+            return details ? done({info: details}) : wait('details');
+        }
         if (options.action === 'reader') return reader();
         return error('Unknown operation.');
     };

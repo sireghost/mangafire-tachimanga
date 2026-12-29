@@ -3,12 +3,46 @@
 function makePageWindow(wait, done) {
     'use strict';
     const images = new Map();
+    const mounted = new WeakMap();
+    let settling = false;
     let first = 1, missing = 1, goal = 0, target = 0;
     let ahead = null, measuredAgain = false, observeUntil = 0;
     const retryDelays = [500, 3000, 5000];
     let attempts = 0, sent = 0, latency = 50;
 
+    function collected(img, number) {
+        if (!images.has(number)) return false;
+        // A neighbor can appear in another slot on the next turn. Keep
+        // tracking that slot even when its link was collected elsewhere.
+        // Its old src may still be visible if the next turn follows quickly.
+        const last = mounted.get(img);
+        if (last?.number !== number) mounted.set(img, {number, previous: last?.number});
+        return true;
+    }
+
+    function record(img, number, url) {
+        // A virtual reader can relabel a reused <img> one render before
+        // replacing its src. Give only that node time to change. Repeated
+        // artwork in separate slots is valid and needs no delay.
+        const last = mounted.get(img);
+        if (last && last.number !== number &&
+            (images.get(last.number) === url || images.get(last.previous) === url)) {
+            if (last.pending !== number) {
+                last.pending = number;
+                last.until = Date.now() + 5000;
+            }
+            if (Date.now() < last.until) {
+                settling = true;
+                return;
+            }
+        }
+        mounted.set(img, {number});
+        images.set(number, url);
+    }
+
     function advance(total, activePage, move) {
+        const relabeled = settling;
+        settling = false;
         if (!target) {
             const current = activePage();
             if (Number.isInteger(current) && current > 0 && current <= total) first = current;
@@ -23,6 +57,9 @@ function makePageWindow(wait, done) {
         // short polls before switching to single-page steps.
         const now = Date.now();
         const progress = 'page ' + missing + ' of ' + total;
+        // A click now could restart a slow request even if the progress bar
+        // still shows the old page. The next poll will inspect the node again.
+        if (relabeled) return wait(progress, 100);
         const center = target || first;
         const initial = !target && images.size <= 1;
         const gap = target > missing && goal === missing && images.has(target);
@@ -76,5 +113,5 @@ function makePageWindow(wait, done) {
         attempts++;
         return wait(progress, Math.max(35, Math.min(180, Math.round(latency * 0.75))));
     }
-    return {images, advance};
+    return {collected, record, advance};
 }

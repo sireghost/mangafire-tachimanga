@@ -285,6 +285,20 @@ function makeSiteReader(options, dom) {
         // A virtual strip can mount just a few page holders. Trust its
         // progress bar only after seeing every number from 1 to the total.
         if (strip && holders.length > total) return wait('complete page list');
+        if (!pageCount) {
+            // A strip resumed near the end can contain just pages 8–11
+            // before the controls arrive. Its four slots are not a total.
+            const seen = controls.length ? null : new Set();
+            for (const slot of holders || main.querySelectorAll('.rpage-page[data-page]')) {
+                if (slot.closest('noscript, [hidden], .ad, .ads')) continue;
+                const n = Number(attr(slot, 'data-page'));
+                if (n > total) return wait('complete page list');
+                if (seen) {
+                    if (!Number.isInteger(n) || n < 1 || seen.has(n)) return wait('complete page list');
+                    seen.add(n);
+                }
+            }
+        }
         if (controls.length && !verifiedControls) {
             const numbers = new Set();
             for (const control of controls) {
@@ -314,12 +328,12 @@ function makeSiteReader(options, dom) {
             const holder = img.closest('.rpage-page[data-page]');
             if (!holder || !main.contains(holder)) continue;
             const n = Number(attr(holder, 'data-page'));
-            if (!Number.isInteger(n) || n < 1 || n > total || pages.images.has(n)) continue;
+            if (!Number.isInteger(n) || n < 1 || n > total || pages.collected(img, n)) continue;
             const label = /^Page\s+(\d+)$/i.exec(attr(img, 'alt'));
             if (label ? Number(label[1]) !== n : !img.classList.contains('rpage-page__img')) continue;
             const url = image(img);
             if (url === null) return error('Unrecognized page address on page ' + n + '.');
-            if (url) pages.images.set(n, url);
+            if (url) pages.record(img, n, url);
         }
         return pages.advance(total, () => pageNumber(one('.rpage-progress__seg.is-active', root)), n => {
             const control = button(n);

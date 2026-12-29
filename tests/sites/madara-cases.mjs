@@ -10,12 +10,27 @@ export function madaraCases(open, slug, path, chapter, series, reader) {
     test(slug + ' checks a visible range against the complete release count', () => {
         const page = open('series', series, path);
         const count = page.document.querySelector(countSelector);
-        for (const text of ['4 of 6', '4 / 6 chapters', 'Showing 1–4 of 6 releases', 'Chapters (6)']) {
+        for (const text of ['4 of 6', '4 / 6 chapters', 'Showing 1–4 of 6 releases', 'Chapters (6)',
+            'Total chapters: 6', 'Releases: 1–4 of 6', 'Chapters：6', 'Total: 6 releases']) {
             count.textContent = text;
             assert.match(page.step().progress, /4 of 6/);
         }
         count.textContent = 'Showing 1–4 of 4 chapters';
         assert.equal(page.step().chapters.length, 4);
+    });
+    test(slug + ' keeps the series title, creator credits and own list when other widgets share the layout', () => {
+        const expected = open('series', series, path).step();
+        const page = open('series', series, path);
+        const document = page.document;
+        const banner = document.createElement('header');
+        banner.innerHTML = '<h1>Browse</h1>';
+        document.body.prepend(banner);
+        const widget = document.createElement('aside');
+        const row = document.querySelector(toon ? '.post-content_item:nth-child(2)' : '.mtp-credit').cloneNode(true);
+        row.querySelector(toon ? '.summary-content' : 'dd').textContent = 'Another writer';
+        widget.appendChild(row);
+        document.body.appendChild(widget);
+        assert.deepEqual(page.step(), expected);
     });
 
     test(slug + ' accepts a linked catalog heading but skips unrelated links', () => {
@@ -51,6 +66,28 @@ export function madaraCases(open, slug, path, chapter, series, reader) {
             const page = open('catalog', markup, '/', {fullCovers});
             assert.equal(page.step().items[0].cover, page.location.origin + (fullCovers ? '/big.webp' : '/small.webp'));
         }
+    });
+    test(slug + ' treats an unmarked image as 1x and preserves commas in its URL', () => {
+        const full = '/page.webp?crop=0,30';
+        const small = '/preview.webp';
+        const page = open('reader', reader, chapter);
+        const expected = page.step().pages;
+        const origin = page.location.origin;
+        for (const choices of [
+            full, small + ' .75x, ' + full, full + ', ' + small + ' .5x',
+            'data:image/gif;base64,blank, ' + full + ', https://bad.invalid/ad.webp 4x',
+            '/bad.webp 4x 8x, /empty.webp 0w, ' + full + ', /overflow.webp 1e500x',
+        ]) {
+            page.document.querySelector('#image-0').outerHTML = '<img id="image-0" data-srcset="' +
+                choices + '" src="/small.webp">';
+            assert.deepEqual(page.step().pages, [origin + full, ...expected.slice(1)], choices);
+        }
+        const card = choices => '<div class="page-item-detail"><div class="item-thumb">' +
+            '<img src="/placeholder.jpg" data-srcset="' + choices + '"></div>' +
+            '<div class="post-title"><a href="' + path + '">Test</a></div></div>';
+        const low = choices => open('catalog', card(choices), '/', {fullCovers: false}).step().items[0].cover;
+        assert.equal(low(small + ', ' + full + ' 2x'), origin + small);
+        assert.equal(low(small + ' .75x, ' + full + ' 1x'), origin + small);
     });
     test(slug + ' checks the selected catalog page before accepting stale results', () => {
         const base = toon ? '/webtoon/' : '/series/';

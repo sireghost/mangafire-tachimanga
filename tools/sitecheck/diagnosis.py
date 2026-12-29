@@ -10,7 +10,7 @@ from . import COMIX, DISTRICTS, FIRE, SITES, STAGES
 
 REASONS = {
     "parser", "incomplete", "mode_difference", "series_identity", "credits", "chapter_links",
-    "duplicate_chapters", "duplicate_images", "catalog_cover", "image_address", "layout", "count_drop",
+    "duplicate_chapters", "duplicate_images", "catalog_cover", "image_address", "layout", "count_drop", "release_change",
 }
 SIGNALS = (
     "h1", "a[href]", "img[src]", "img[data-src]", "img[srcset]", "img[data-srcset]",
@@ -31,7 +31,7 @@ SYSTEM = (
     "for a human to review and one regression test. Use one short sentence per field. "
     "Do not claim to know which selectors the source code currently uses. "
     "Counts list only selectors actually present in a single document. They cannot prove a site-wide change. "
-    "A count drop may be deliberate. Verify the missing items before recommending changes. "
+    "A count drop or release change may be deliberate. Verify missing items before recommending changes. "
     "When suggesting an image attribute, copy its exact spelling from a positive count. "
     "An attribute ending in srcset contains responsive image candidates with widths or densities. "
     "Do not give commands, code, URLs, publish steps or instructions to change access controls. "
@@ -57,8 +57,8 @@ def cases_for(results):
                 readers.append("ResponsiveImages.js")
             evidence = dict(source=slug, stage=stage, reason=row["reason"], readers=readers,
                             counts={k: v for k, v in counts.items() if type(v) is int and 0 < v <= 10000})
-            if row["reason"] == "count_drop":
-                for key in ("count", "previous"):
+            if row["reason"] in ("count_drop", "release_change"):
+                for key in ("count", "previous", "missing"):
                     if type(row.get(key)) is int and 0 < row[key] <= 100000:
                         evidence[key] = row[key]
             yield evidence

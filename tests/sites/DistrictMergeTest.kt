@@ -78,6 +78,22 @@ internal suspend fun districtEditions(source: HttpSource, prefs: Map<String, Pre
         val refreshing = requests.size
         val savedUpdate = source.getMangaUpdate(title, chapters, false, true)
         check(requests.size == refreshing + 3 && savedUpdate.chapters.map { it.url } == chapters.map { it.url })
+        // One missing release out of twelve is a 25% drop for this edition.
+        // Only the affected edition should be loaded a second time.
+        var partial = true
+        modify = { slug, html ->
+            if (partial && slug == official.first) {
+                partial = false
+                html.replaceFirst("class=\"mtp-ch\"", "class=\"loading\"")
+                    .replace("class=\"mtp-count\">4", "class=\"mtp-count\">3")
+            } else html
+        }
+        val beforeDrop = requests.size
+        val recovered = source.getMangaUpdate(title, chapters, true, true)
+        check(recovered.chapters.map { it.url } == chapters.map { it.url })
+        val calls = requests.drop(beforeDrop)
+        check(calls.size == 4 && calls.count { it == "/series/river-official/" } == 2)
+        modify = { _, html -> html }
         joined()
         prefs.change("full_covers", false)
         val changedOption = requests.size
@@ -170,17 +186,22 @@ private fun checkPreviewLimits(source: HttpSource) {
     var now = 0L
     val clock = { now }
     val previews = type.getConstructor(Function0::class.java).newInstance(clock)
-    val remember = type.getMethod("remember", String::class.java, Boolean::class.javaPrimitiveType, Map::class.java)
-    val take = type.getMethod("take", String::class.java, List::class.java,
-        Boolean::class.javaPrimitiveType, Boolean::class.javaPrimitiveType)
+    val flag = Boolean::class.javaPrimitiveType
+    val remember = type.getMethod("remember", String::class.java, flag, flag, Map::class.java)
+    val take = type.getMethod("take", String::class.java, List::class.java, flag, flag, flag)
     val paths = listOf("two", "one")
-    fun store(key: String, size: Int) {
+    fun store(key: String, size: Int, webView: Boolean = false) {
         val value = listOf("one", "two").associateWith { path ->
             JSONObject().put("chapterUrls", JSONArray(List(size) { path }))
         }
-        remember.invoke(previews, key, true, value)
+        remember.invoke(previews, key, true, webView, value)
     }
-    fun read(key: String) = take.invoke(previews, key, paths, true, true) as List<*>?
+    fun read(key: String, webView: Boolean = false) =
+        take.invoke(previews, key, paths, true, webView, true) as List<*>?
+    for (mode in listOf(false, true)) {
+        store("changed-mode", 3, mode)
+        check(read("changed-mode", !mode) == null && read("changed-mode", mode) == null)
+    }
     store("before", 1)
     now += 29_000_000_000
     check((read("before")!!.first() as JSONObject).getJSONArray("chapterUrls").getString(0) == "two")

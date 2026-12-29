@@ -62,6 +62,46 @@ export function districtBrowserTests(slug) {
         assert.equal(result.info.description, 'First line.\n\nSecond paragraph.');
     });
 
+    if (slug === 'mangadistrictmergeweb') {
+        test('Merge collects counted, complete editions on the first metadata read', () => {
+            const options = {chapters: false, previewLimit: 4};
+            for (const order of ['asc', 'desc']) {
+                const html = series.replace('data-cur="desc"', 'data-cur="' + order + '"');
+                const normal = open('series', html, path).step();
+                const preview = open('series', html, path, options).step();
+                assert.equal(preview.state, 'done');
+                assert.deepEqual(preview.info, normal.info);
+                assert.deepEqual(preview.chapterUrls, normal.chapters.map(row => row.url));
+                assert.deepEqual(preview.chapterNames, normal.chapters.map(row => row.name));
+                assert.deepEqual(preview.chapterDates, normal.chapters.map(row => row.date));
+                assert.deepEqual(preview.chapterGroups, normal.chapters.map(row => row.scanlator));
+                assert.ok(!('chapters' in preview));
+            }
+        });
+
+        test('Merge never waits for a preview or reuses incomplete and ambiguous releases', () => {
+            const expected = open('series', series, path, {chapters: false}).step();
+            const options = {chapters: false, previewLimit: 4};
+            for (const edit of [
+                page => page.document.querySelector('#mtp-chapters').remove(),
+                page => page.document.querySelector('#mtp-chapters').setAttribute('aria-busy', 'true'),
+                page => page.document.querySelector('.mtp-count').remove(),
+                page => page.document.querySelector('.mtp-count').textContent = '0',
+                page => page.document.querySelector('.mtp-count').textContent = '3',
+                page => page.document.querySelector('.mtp-count').textContent = 'Showing 1–4 of 8',
+                page => page.document.querySelector('.mtp-ch').remove(),
+                page => page.document.querySelector('.mtp-ch-a').setAttribute('href', '/series/wrong/1/'),
+                page => page.document.querySelector('.mtp-ch-a').setAttribute('href', path + 'chapter-9/'),
+                page => page.document.querySelector('.mtp-ch-a').remove(),
+                page => page.options.previewLimit = 3,
+            ]) {
+                const page = open('series', series, path, options);
+                edit(page);
+                assert.deepEqual(page.step(), expected, edit.toString());
+            }
+        });
+    }
+
     test(slug + ' never returns a truncated chapter list', () => {
         const partial = series.replace('/series/river/chapter-9-alt/', '/series/wrong/chapter-9-alt/');
         const page = open('series', partial, path);

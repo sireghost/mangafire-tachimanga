@@ -353,6 +353,50 @@ class LauncherTests(unittest.TestCase):
 
 @unittest.skipUnless(sync_playwright, "Use the site check environment for browser tests")
 class BrowserTests(unittest.TestCase):
+    def test_parser_messages_distinguish_page_numbers_from_access_blocks(self):
+        from tools.sitecheck.browser import parser_error
+
+        for message, status, reason in (
+            ("Unrecognized page address on page 403.", "review", "image_address"),
+            ("Invalid chapter link on page 429.", "review", "chapter_links"),
+            ("Unrecognized Comix chapter link on page 2.", "review", "chapter_links"),
+            ("Missing image on page 429. Please retry.", "review", "incomplete"),
+            ("No chapter section was found for this series.", "review", "layout"),
+            ("No reader found. Try opening the chapter in WebView.", "review", "layout"),
+            ("This chapter has no readable pages.", "review", "incomplete"),
+            ("MangaFire refused this request (429).", "blocked", "rate_limit"),
+            ("HTTP 403 on page 429", "blocked", "access"),
+            ("Complete verification on page 403", "blocked", "access"),
+            ("The release count changed while reading chapters. Please refresh.", "unverified", "response"),
+        ):
+            with self.subTest(message=message):
+                self.assertEqual(parser_error(message).details, {"status": status, "reason": reason})
+
+    def test_district_mode_check_catches_wrong_names_and_groups_on_the_same_links(self):
+        from tools.sitecheck.browser import Visit
+
+        fake = Mock(fixtures={}, failed=None, address="https://mangadistrict.com/series/river/")
+        fake.page.url = fake.address
+        info = {"url": "/series/river/", "title": "River", "author": "Alex"}
+        paths = [info["url"] + f"ch-{n}/" for n in (2, 1)]
+        web = [{"url": paths[0], "name": "Ch. 2", "scanlator": "A"},
+               {"url": paths[1], "name": "Ch. 1", "scanlator": ""}]
+        fake.page.evaluate.return_value = json.dumps({"state": "done", "info": info, "chapters": web})
+        direct = {"info": info, "chapterUrls": paths, "chapterNames": ["Ch. 2", "Ch. 1"],
+                  "chapterGroups": ["A", ""]}
+
+        def read(**changes):
+            packages = Mock()
+            packages.read.side_effect = [{"start": "test"}, dict(direct, **changes)]
+            return Visit.read(fake, packages, MERGE, "series", info["url"])
+
+        self.assertEqual(read()["chapters"], web)
+        for key in ("chapterNames", "chapterGroups", "chapterUrls"):
+            with self.subTest(key=key):
+                with self.assertRaises(Finding) as seen:
+                    read(**{key: direct[key][::-1]})
+                self.assertEqual(seen.exception.details, {"status": "review", "reason": "mode_difference"})
+
     def test_denial_is_detected_before_waiting_for_a_slow_page(self):
         from tools.sitecheck.browser import Visit
         fake = Mock()
@@ -449,6 +493,60 @@ class BrowserTests(unittest.TestCase):
             for file in folder.iterdir():
                 self.assertNotIn(title, file.read_text(encoding="utf-8"))
             self.assertEqual(measure("chapters", 3, "/series/other/")["status"], "pass")
+
+    def test_release_changes_are_visible_even_when_counts_grow(self):
+        from tools.sitecheck.__main__ import summary
+        from tools.sitecheck.checks import compare_count, release_keys
+
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            series = "/series/known/"
+            original = [series + f"volume-a/chapter-{n}/" for n in range(10)]
+            compare_count(folder, "chapters", series, {"status": "pass", "count": 10})
+
+            def measure(urls, remember=True):
+                row = {"status": "pass", "count": len(urls)}
+                compare_count(folder, "chapters", series, row, remember=remember,
+                              releases=release_keys(DISTRICT, urls))
+                return row
+
+            self.assertEqual(measure(original)["status"], "pass")
+            snapshot = (folder / "chapters.json").read_bytes()
+            self.assertNotIn(b"chapter-", snapshot)
+            self.assertNotIn(b"known", snapshot)
+            self.assertEqual(measure(original[::-1])["status"], "pass")
+            self.assertEqual(measure(original[1:])["status"], "pass")
+            self.assertEqual(measure(original[:8])["reason"], "count_drop")
+            additions = [series + f"volume-b/chapter-{n}/" for n in range(3)]
+            for urls in (original[2:] + additions[:2], original[2:] + additions):
+                row = measure(urls)
+                self.assertEqual((row["status"], row["reason"], row["missing"], row["previous"]),
+                                 ("review", "release_change", 2, 10))
+                report = {"version": "test", "checks": {"chapters": row}}
+                self.assertIn("2 of 10", summary(DISTRICT, report))
+                self.assertNotIn("volume-", json.dumps(report))
+                checks = result("chapters", reason="release_change")[FIRE]["checks"]
+                checks["chapters"].update(row, releases=release_keys(DISTRICT, urls))
+                finding, = cases_for({DISTRICT: {"checks": checks}})
+                self.assertEqual((finding["missing"], finding["previous"]), (2, 10))
+                self.assertNotIn("releases", finding)
+            self.assertEqual(measure(original + additions, remember=False)["status"], "pass")
+            self.assertEqual((folder / "chapters.json").read_bytes(), snapshot)
+            self.assertEqual(measure(original + additions)["status"], "pass")
+            self.assertEqual(measure(original)["previous"], 13)
+
+    def test_release_checks_follow_stable_ids_and_reject_duplicate_aliases(self):
+        from tools.sitecheck.checks import release_keys
+        base = "/title/k3-book/"
+        self.assertEqual(release_keys(COMIX, [base + "112-ch-1"]), release_keys(COMIX, [base + "112-renamed/"]))
+        self.assertNotEqual(release_keys(COMIX, [base + "112-ch-1"]), release_keys(COMIX, [base + "113-ch-1"]))
+        with self.assertRaises(Finding):
+            release_keys(COMIX, [base + "112-one", base + "112-two"])
+        self.assertNotEqual(release_keys(FIRE, [base + "chapter/group-a"]),
+                            release_keys(FIRE, [base + "chapter/group-b"]))
+        for slug in (TOON, DISTRICT, MERGE):
+            self.assertNotEqual(release_keys(slug, ["/series/x/vol-1/ch-1/"]),
+                                release_keys(slug, ["/series/x/vol-2/ch-1/"]))
 
     def test_classification(self):
         from tools.sitecheck.__main__ import exit_code, save

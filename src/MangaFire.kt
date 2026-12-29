@@ -160,7 +160,13 @@ internal class MangaFire(
         }
 
     private suspend fun readPage(url: String, params: JSONObject) =
-        reads.read(url, params) { browser.read(url, params) }
+        reads.read(url, params) {
+            val first = browser.read(url, params)
+            confirmChapterDrop(params, first) {
+                checkedInfo(first, seriesPath(url) ?: throw IOException("Invalid MangaFire series link."))
+                browser.read(url, params)
+            }
+        }
 
     private suspend fun catalog(url: String, page: Int): MangasPage {
         val data = readPage(url, options("catalog").put("page", page))
@@ -236,7 +242,7 @@ internal class MangaFire(
         manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean, fetchChapters: Boolean,
         paths: List<String>,
     ): SMangaUpdate {
-        val saved = paths.associateWith { path -> chapters.filter { it.url.startsWith("$path/chapter/") } }
+        val saved = editionHistory(paths, chapters)
         val payloads = coroutineScope {
             paths.map { path -> async {
                 val query = options("series").put("chapters", fetchChapters)
@@ -275,6 +281,7 @@ internal class MangaFire(
             val rows = payload.getJSONArray("chapters")
             (0 until rows.length()).map { index ->
                 parseChapter(rows.getJSONObject(index), path, dates, links).apply {
+                    rememberEdition(paths[i])
                     scanlator = editionScanlator(scanlator, edition)
                 }
             }

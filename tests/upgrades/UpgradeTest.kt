@@ -164,12 +164,17 @@ private data class Saved(
     val images: List<String?>, val titleUrl: String, val chapterUrl: String,
 )
 
-private suspend fun save(app: Application, source: HttpSource, slug: String, browser: TestBrowser): Saved {
-    val title = browser.load(slug, source.lang)
+private fun savedPreferences(app: Application, source: HttpSource, entry: Entry): Map<String, Preference> {
+    // The first two indexed MangaFire JARs predate the settings screen.
+    // Still replay all their languages, chapter links and ordered pages.
+    if (entry.fire && entry.code in 106008..106009) {
+        check(source !is ConfigurableSource)
+        return emptyMap()
+    }
     val prefs = source.preferences(app)
     // Select a non-default preference without hiding releases.
     val setting = when {
-        slug == "mangafireweb" -> prefs.getValue("targeted_search")
+        entry.fire -> prefs.getValue("targeted_search")
         "full_covers" in prefs -> prefs.getValue("full_covers")
         // Earlier MangaDistrict releases predate the cover setting.
         else -> prefs.getValue("rank")
@@ -177,8 +182,14 @@ private suspend fun save(app: Application, source: HttpSource, slug: String, bro
     check(setting.callChangeListener(false))
     setting.saveNewValue(false)
     check(setting.currentValue == false)
+    return prefs
+}
+
+private suspend fun save(app: Application, source: HttpSource, entry: Entry, browser: TestBrowser): Saved {
+    val title = browser.load(entry.slug, source.lang)
+    val prefs = savedPreferences(app, source, entry)
     val manga = source.getPopularManga(1).mangas.single { it.title == title }
-    if (slug == "mangadistrictmergeweb") check(manga.url.startsWith("merged:"))
+    if (entry.slug == "mangadistrictmergeweb") check(manga.url.startsWith("merged:"))
     val data = source.getMangaUpdate(manga, emptyList(), true, true)
     val chapters = data.chapters.map { it.stored() }
     check(chapters.isNotEmpty() && chapters.distinctBy { it.url }.size == chapters.size)
@@ -238,7 +249,7 @@ fun main(args: Array<String>) = runBlocking {
             val saved = ChildFirstClassLoader2(arrayOf(old.jar.toURI().toURL())).use { loader ->
                 browser.raw = false
                 old.open(loader).associate { source -> source.lang to withTimeout(12_000) {
-                    save(app, source, old.slug, browser)
+                    save(app, source, old, browser)
                 } }
             }
             ChildFirstClassLoader2(arrayOf(next.jar.toURI().toURL())).use { loader ->

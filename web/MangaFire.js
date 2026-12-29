@@ -382,6 +382,24 @@ function makeMangaFireReader(options) {
             }
             if (Date.now() - countSince < 350) return wait('page count', 125);
         }
+        const candidates = root.querySelectorAll('img.reader-page__image, .reader-page img[alt^="Page "]');
+        const pageNumber = image => {
+            if (image.closest('noscript, [hidden], .ad, .ads')) return 0;
+            const alt = attr(image, 'alt');
+            if (!image.classList.contains('reader-page__image') && !/^Page \d+$/.test(alt)) return 0;
+            return Number(alt.match(/Page\s+(\d+)/i)?.[1]);
+        };
+        // The first button can still show the preview count. Don't commit
+        // to it while other controls or mounted images show a longer list.
+        if (!pageCount) {
+            if (countMatch && controls().some(button => {
+                const label = attr(button, 'aria-label');
+                const count = label.match(/of\s+([\d,]+)/i);
+                return (count && Number(count[1].replace(/,/g, '')) !== total) ||
+                    Number(attr(button, 'data-label') || label.match(/^Page\s+(\d+)/i)?.[1]) > total;
+            })) return wait('page count');
+            for (const image of candidates) if (pageNumber(image) > total) return wait('page count');
+        }
         pageCount = total;
         const control = n => {
             if (!firstControl) return null;
@@ -393,16 +411,14 @@ function makeMangaFireReader(options) {
             if (match || buttons.length !== total || attr(firstControl, 'data-label') || countMatch) return match;
             return buttons[n - 1];
         };
-        for (const image of root.querySelectorAll('img.reader-page__image, .reader-page img[alt^="Page "]')) {
-            if (image.closest('noscript, [hidden], .ad, .ads')) continue;
-            if (!image.classList.contains('reader-page__image') && !/^Page \d+$/.test(attr(image, 'alt'))) continue;
-            const index = Number((attr(image, 'alt').match(/Page\s+(\d+)/i) || [])[1]);
-            if (!(index >= 1 && index <= total) || readerPages.images.has(index)) continue;
+        for (const image of candidates) {
+            const index = pageNumber(image);
+            if (!(index >= 1 && index <= total) || readerPages.collected(image, index)) continue;
             const url = asset(attr(image, 'data-original')) || asset(attr(image, 'data-original-src')) ||
                 asset(attr(image, 'data-src')) ||
                 asset(attr(image, 'data-lazy-src')) || responsiveImage(image, asset)?.url ||
-                asset(image.currentSrc) || asset(attr(image, 'src'));
-            if (url) readerPages.images.set(index, url.href);
+                asset(attr(image, 'src')) || asset(image.currentSrc);
+            if (url) readerPages.record(image, index, url.href);
         }
         return readerPages.advance(total, () => {
             const active = one('.reader-progress__segment--active', root);

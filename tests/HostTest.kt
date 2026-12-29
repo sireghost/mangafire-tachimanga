@@ -27,6 +27,7 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import test.host.checkConcurrentSearch
+import test.host.checkShortChapterList
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.addSingleton
 import java.io.File
@@ -438,6 +439,72 @@ private suspend fun checkSettings(app: Application, factory: SourceFactory) {
     check(!playback.requests.last().second.has("previous"))
 }
 
+private suspend fun checkRenamedEditions() {
+    // Two editions can use the same release IDs. A chapter first seen after
+    // the first redirect must keep its address through the next rename.
+    for (other in listOf("cd34", "ab12")) {
+        val original = listOf("/title/ab12-main", "/title/$other-extra")
+        val title = SManga.create().apply {
+            url = original.joinToString("|", prefix = "merged:")
+            this.title = "River"
+        }
+        var revision = 0
+        var omitFirst = false
+        val counts = mutableMapOf<Int, Int>()
+        fun current(i: Int) = original[i] + if (revision == 0) "" else "-v$revision"
+        val source = MangaFire(Edition.EN, Browser { url, options ->
+            val i = original.indices.single { url.startsWith(SITE + original[it]) }
+            val name = if (i == 0) "River (Official)" else "River (Uncensored)"
+            val info = JSONObject().put("title", name).put("url", current(i))
+            val rows = JSONArray()
+            if (options.getBoolean("chapters")) {
+                counts[i] = options.getInt("savedCount")
+                if (!omitFirst || i != 0) {
+                    for (n in 0..minOf(1, revision)) {
+                        rows.put(JSONObject().put("url", current(i) + "/chapter/r$n")
+                            .put("number", n.toString()).put("official", true).put("date", "2 hours ago"))
+                    }
+                }
+            }
+            JSONObject().put("info", info).put("chapters", rows)
+        })
+        val first = source.getMangaUpdate(title, emptyList(), true, true)
+        revision = 1
+        val added = source.getMangaUpdate(first.manga, first.chapters, true, true)
+        val ids = original.indices.flatMap { listOf(original[it] + "/chapter/r0", current(it) + "/chapter/r1") }
+        check(added.chapters.map { it.url } == ids)
+        check(counts == mapOf(0 to 1, 1 to 1))
+        val savedDates = added.chapters.map { it.date_upload }
+        // Prior versions kept the latest link on r0 but no edition marker
+        // on r1. The two original links are evidence for their new siblings.
+        val legacy = added.chapters.map { row ->
+            if (row.url.endsWith("/r0")) row else SChapter.create().apply {
+                url = row.url
+                name = row.name
+                date_upload = row.date_upload
+            }
+        }
+        revision = 2
+        val upgraded = source.getMangaUpdate(added.manga, legacy, true, true)
+        check(upgraded.chapters.map { it.url } == ids)
+        check(counts == mapOf(0 to 2, 1 to 2))
+        val moved = source.getMangaUpdate(added.manga, added.chapters, false, true)
+        check(moved.chapters.map { it.url } == ids) { "A second rename replaced a merged release for $other" }
+        check(counts == mapOf(0 to 2, 1 to 2))
+        check(moved.chapters.map { it.date_upload } == savedDates)
+        check(moved.chapters.map { it.scanlator } == added.chapters.map { it.scanlator })
+        check(moved.chapters.map(source::getChapterUrl) ==
+            original.indices.flatMap { i -> (0..1).map { SITE + current(i) + "/chapter/r$it" } })
+        check(source.getChapterUrl(added.chapters[1]) == SITE + ids[1])
+        omitFirst = true
+        rejects { source.getMangaUpdate(moved.manga, moved.chapters.filter { it.url.endsWith("/r1") }, true, true) }
+        omitFirst = false
+        revision = 0
+        val returned = source.getMangaUpdate(moved.manga, moved.chapters, true, true)
+        check(returned.manga.url == title.url && returned.chapters.map { it.url } == ids.filter { it.endsWith("/r0") })
+    }
+}
+
 private suspend fun checkTitleMerge(app: Application) {
     val official = JSONObject().put("title", "Example (Official)").put("url", "/title/ab12-official")
         .put("cover", cover)
@@ -538,6 +605,7 @@ fun main(args: Array<String>) = runBlocking {
     check(pollDelay(1, 0) == 35L && pollDelay(45, 50) == 45L && pollDelay(45, 5100) == 400L)
     checkQueues()
     checkConcurrentSearch(english as HttpSource, path)
+    checkShortChapterList(english)
     println("Passed simultaneous reading, chapter refresh, bounded search concurrency and queued cancellation.")
     checkMangaFireBrowser(english)
     println("Passed signed MangaFire WebView integration, delayed navigation, language, redirects and saved history.")
@@ -549,6 +617,7 @@ fun main(args: Array<String>) = runBlocking {
     println("Passed MangaFire title-variant merging with selectable edition labels.")
     checkRefreshGuards()
     checkRenamedManga()
+    checkRenamedEditions()
     println("Passed reordered history fallback, relative dates, saved release protection and series identity checks.")
 
     val playback = Playback()

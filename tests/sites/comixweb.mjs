@@ -35,6 +35,14 @@ test('Comix rejects unsupported image hosts without waiting for a navigation tim
     assert.match(result.message, /page 1/);
 });
 
+test('Comix accepts lazy 1x images without mistaking internal commas for separators', () => {
+    const url = 'https://abc.example.site/hi/page?crop=0,30';
+    const page = open('reader', html('reader'), reader);
+    page.document.querySelector('img.rpage-page__img').setAttribute('data-srcset',
+        'data:image/gif;base64,blank, ' + url + ', https://other.invalid/bad 4x');
+    assert.equal(page.step().pages[0], url);
+});
+
 test('a changed primary link and count format preserve Comix groups and reject a partial page', () => {
     const changed = html('series').replaceAll('mchap-row__primary', 'new-link').replace('1 to 4 of 4', '1–4 / 4');
     const result = open('series', changed, series).step();
@@ -393,6 +401,33 @@ test('a partial progress bar or a duplicate page number cannot truncate a strip'
         }
         assert.ok(moves.length <= 4);
     }
+});
+
+test('a late progress bar can grow to match numbered images without a premature result', () => {
+    const {view, bar, expected} = readerWindow(5, 'single', 3);
+    const last = bar.lastElementChild;
+    last.remove();
+    assert.equal(view.step().state, 'wait');
+    bar.appendChild(last);
+    assert.deepEqual(view.step().pages, expected);
+});
+
+test('a virtual strip near the end waits for its real progress bar', () => {
+    const {view, main, bar, expected} = readerWindow(11, 'single', 10);
+    main.classList.add('rpage-main--long-strip');
+    const controls = Array.from(bar.children);
+    bar.replaceChildren();
+    assert.equal(view.step().state, 'wait');
+    view.advance(550);
+    assert.equal(view.step().state, 'wait');
+    bar.append(...controls);
+    for (let i = 0; i < 10; i++) {
+        const result = view.step();
+        if (result.state === 'done') return assert.deepEqual(result.pages, expected);
+        assert.equal(result.state, 'wait');
+        view.advance(250);
+    }
+    assert.fail('A late progress bar did not recover');
 });
 
 for (const [mode, count, start, radius] of [

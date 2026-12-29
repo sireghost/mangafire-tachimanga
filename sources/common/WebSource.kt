@@ -55,7 +55,16 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
         }
 
     private suspend fun readPage(url: String, options: JSONObject) =
-        reads.read(url, options, SERIES != "series" || saved.webView) { browser.read(url, options) }
+        reads.read(url, options, SERIES != "series" || saved.webView) {
+            val transport = browser
+            val first = transport.read(url, options)
+            confirmChapterDrop(options, first) {
+                val expected = titlePath(url) ?: throw IOException("Invalid $name title address.")
+                if (!sameTitle(expected, titlePath(first.getJSONObject("info").getString("url"))))
+                    throw IOException("Unexpected $name series change.")
+                transport.read(url, options)
+            }
+        }
 
     /** Merge only exact-title candidates whose series metadata confirms the same work. */
     private suspend fun mergeExactTitles(items: List<SManga>): List<SManga> {
@@ -66,12 +75,13 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
             if (group.size < 2 || key.isBlank()) continue
             val address = mergedTitleUrl(group.map { it.url })
             previews?.forget(address)
-            val direct = !saved.webView
+            val webView = saved.webView
             val full = saved.fullCovers
             val candidates = coroutineScope {
                 group.map { item -> async {
                     try {
-                        val query = request("series").put("chapters", direct).put("fullCovers", full)
+                        val query = request("series").put("chapters", !webView).put("fullCovers", full)
+                        if (webView) query.put("previewLimit", EditionPreview.MAX_CHAPTERS)
                         val page = readPage(baseUrl + item.url, query)
                         val details = mapTitle(page.optJSONObject("info") ?: return@async null, true)
                         if (details.url != item.url || exactMergeKey(details.title) != key) return@async null
@@ -91,7 +101,7 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
             replacements[group.first().url] = mergedDetails(address, label, details, cover).apply {
                 if (saved.showAliases) appendDistrictAliases(candidates.map { it.second.getJSONObject("info") })
             }
-            if (direct) previews?.remember(address, full, candidates.associate { it.first.url to it.second })
+            previews?.remember(address, full, webView, candidates.associate { it.first.url to it.second })
             group.drop(1).mapTo(absorbed) { it.url }
         }
         // Keep the first card's position. A missing or ambiguous credit must
@@ -121,9 +131,6 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
             initialized = true
         }
     }
-
-    private fun chapterCount(payload: JSONObject): Int =
-        payload.optJSONArray("chapterUrls")?.length() ?: payload.optJSONArray("chapters")?.length() ?: 0
 
     private inline fun forEachChapter(payload: JSONObject, block: (String, String, String, String, Boolean) -> Unit) {
         val urls = payload.optJSONArray("chapterUrls")
@@ -324,8 +331,9 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
 
     private suspend fun updateMergedTitle(manga: SManga, chapters: List<SChapter>, fetchDetails: Boolean,
                                           fetchChapters: Boolean, paths: List<String>): SMangaUpdate {
-        val ready = if (fetchChapters) previews?.take(manga.url, paths, saved.fullCovers,
-            chapters.isEmpty() && saved.mergeTitles && !saved.webView) else null
+        // Any intervening refresh consumes the preview, including a details-only read.
+        val ready = previews?.take(manga.url, paths, saved.fullCovers, saved.webView,
+            fetchChapters && chapters.isEmpty() && saved.mergeTitles)
         val payloads = ready ?: coroutineScope {
             paths.map { path -> async {
                 val options = request("series").put("chapters", fetchChapters)

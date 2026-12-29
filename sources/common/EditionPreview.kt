@@ -3,13 +3,17 @@ package eu.kanade.tachiyomi.extension.en.websource
 import org.json.JSONObject
 
 /**
- * MangaDistrict's HTML already includes every chapter when checking the
- * credits for a possible merge. Hold just the parsed rows for a brief first
+ * MangaDistrict can provide every chapter while checking the credits for
+ * a possible merge. Hold just the parsed rows for a brief first
  * open. Never retain a document, reader URLs, or the user's chapter objects.
  */
 internal class EditionPreview(private val clock: () -> Long = System::nanoTime) {
+    companion object {
+        const val MAX_CHAPTERS = 2500
+    }
+
     private data class Entry(
-        val at: Long, val fullCovers: Boolean, val pages: Map<String, JSONObject>, val size: Int,
+        val at: Long, val fullCovers: Boolean, val webView: Boolean, val pages: Map<String, JSONObject>, val size: Int,
     )
 
     private val entries = linkedMapOf<String, Entry>()
@@ -22,7 +26,7 @@ internal class EditionPreview(private val clock: () -> Long = System::nanoTime) 
     }
 
     @Synchronized
-    fun remember(address: String, fullCovers: Boolean, pages: Map<String, JSONObject>) {
+    fun remember(address: String, fullCovers: Boolean, webView: Boolean, pages: Map<String, JSONObject>) {
         entries.remove(address)
         val now = clock()
         prune(now)
@@ -31,19 +35,21 @@ internal class EditionPreview(private val clock: () -> Long = System::nanoTime) 
             val count = page.optJSONArray("chapterUrls")?.length() ?: return
             if (count == 0) return
             size += count
-            if (size > 2500) return
+            if (size > MAX_CHAPTERS) return
         }
-        entries[address] = Entry(now, fullCovers, pages, size)
-        while (entries.size > 6 || entries.values.sumOf { it.size } > 2500) {
+        entries[address] = Entry(now, fullCovers, webView, pages, size)
+        while (entries.size > 6 || entries.values.sumOf { it.size } > MAX_CHAPTERS) {
             entries.remove(entries.keys.first())
         }
     }
 
     @Synchronized
-    fun take(address: String, paths: List<String>, fullCovers: Boolean, firstOpen: Boolean): List<JSONObject>? {
+    fun take(address: String, paths: List<String>, fullCovers: Boolean, webView: Boolean,
+             firstOpen: Boolean): List<JSONObject>? {
         prune(clock())
         val ready = entries.remove(address) ?: return null
-        if (!firstOpen || ready.fullCovers != fullCovers || ready.pages.size != paths.size) return null
+        if (!firstOpen || ready.fullCovers != fullCovers || ready.webView != webView ||
+            ready.pages.size != paths.size) return null
         // The catalog can be in a different order than the stable library URL.
         return paths.map { ready.pages[it] ?: return null }
     }

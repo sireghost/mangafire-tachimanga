@@ -313,12 +313,20 @@ private class DistrictChecks(
         val update = source.getMangaUpdate(direct, emptyList(), true, true)
         check(requests.size == prior + 1)
         val chapters = update.chapters
-        for (count in listOf("4 of 6", "4 / 6 chapters", "Showing 1–4 of 6 releases", "Chapters (6)")) {
+        for (count in listOf("4 of 6", "4 / 6 chapters", "Showing 1–4 of 6 releases", "Chapters (6)",
+            "Total chapters: 6", "Releases: 1–4 of 6", "Chapters：6", "Total: 6 releases")) {
             html = series.replace("class=\"mtp-count\">4", "class=\"mtp-count\">$count")
             rejects("incomplete") { source.getMangaUpdate(direct, chapters, false, true) }
         }
         html = series.replace("class=\"mtp-count\">4", "class=\"mtp-count\">Showing 1–4 of 4 chapters")
         check(source.getMangaUpdate(direct, chapters, false, true).chapters.size == 4)
+        html = series.replace("<body>", "<body><header><h1>Browse</h1></header>")
+            .replace("</body>", "<aside><div class='mtp-credit'><dt>Author(s)</dt><dd>Another writer</dd></div></aside></body>")
+            .replace("class=\"mtp mtp-type-manga", "class=\"page-content-listing mtp mtp-type-manga")
+            .replace("data-cur=\"desc\"", "data-cur=\"asc\"")
+        val wrapped = source.getMangaUpdate(direct, chapters, true, true)
+        check(wrapped.manga.title == direct.title && wrapped.manga.author == direct.author)
+        check(wrapped.chapters.map { it.url } == chapters.map { it.url }.reversed())
         html = series
         check(chapters.map { it.chapter_number } == listOf(9.5f, 9f, 9f, 0f))
         check(chapters.map { it.url }.distinct().size == 4 && chapters[2].scanlator == "Example Scans")
@@ -407,6 +415,15 @@ private class DistrictChecks(
         html = reader.replace("data-lazy-src=\"https://cdn.mangadistrict.com/images/third.png\"",
             "data-srcset='/page-small.webp 1x, /page.webp?crop=0,30 2x'")
         check(source.getPageList(chapters.first())[2].imageUrl == "$home/page.webp?crop=0,30")
+        val full = "/page.webp?crop=0,30"
+        val sized = html
+        for (choices in listOf(full, "/small.webp .75x, $full", "$full, /smaller.webp .5x",
+            "data:image/gif;base64,blank, $full, https://bad.invalid/ad.webp 4x",
+            "/bad.webp 4x 8x, /empty.webp 0w, $full, /overflow.webp 1e500x")) {
+            html = sized.replace("/page-small.webp 1x, $full 2x", choices)
+            check(source.getPageList(chapters.first())[2].imageUrl == home + full) { choices }
+        }
+        html = sized
         html = html.replace("/page-small.webp 1x, /page.webp?crop=0,30 2x", "/placeholder.jpg 1x, data:image/png;base64,blank 2x")
         rejects("page 3") { source.getPageList(chapters.first()) }
         html = reader.replace(Regex("""<img id="image-0"[^>]+>"""),
@@ -492,7 +509,8 @@ private class DistrictChecks(
                     val credit = if (changedAuthor && address == path) "Writer B" else "Writer A"
                     val page = series.replace(path, address).replace("The River", editions.getValue(address).first)
                         .replace("Writer A", credit)
-                    if (slowList && tick == 0) page.replace("data-cur=", "aria-busy='true' data-cur=")
+                    if (slowList && tick == 0 && (!strictMerge || address == path))
+                        page.replace("data-cur=", "aria-busy='true' data-cur=")
                         .replace("Example Scans", "Loading") else page
                 }
                 else -> null
@@ -501,18 +519,37 @@ private class DistrictChecks(
         if (strictMerge) prefs.change("merge_titles", true)
         try {
             suspend fun search() = source.getSearchManga(1, "The River (Official Uncensored)", source.getFilterList()).mangas
+            val before = WebView.visited.size
             val results = search()
             val title = results.first()
             if (strictMerge) {
                 check(results.size == 1 && title.title == "The River" && title.url.startsWith("merged:"))
+                val complete = source.getMangaUpdate(title, emptyList(), true, true)
+                check(WebView.visited.size == before + 1 + editions.size) { "WebView loaded the same editions twice" }
+                check(complete.chapters.size == 16 && complete.manga.description == title.description)
+                val second = source.getMangaUpdate(title, emptyList(), false, true)
+                check(WebView.visited.size == before + 1 + 2 * editions.size)
+                check(second.chapters.map { it.url } == complete.chapters.map { it.url })
+                check(search().single().url == title.url)
+                val fresh = WebView.visited.size
+                val refreshed = source.getMangaUpdate(title, complete.chapters, false, true)
+                check(WebView.visited.size == fresh + editions.size)
+                check(refreshed.chapters.map { it.url } == complete.chapters.map { it.url })
             } else {
                 check(results.map { it.url }.toSet() == editions.keys && title.url == "/series/river-extra/")
             }
             browser.raw = true
             slowList = true
+            if (strictMerge) {
+                check(search().single().url == title.url)
+                check(rendered.isEmpty()) { "Search waited for a delayed chapter list" }
+            }
+            val loading = WebView.visited.size
             val list = source.getMangaUpdate(title, emptyList(), true, true).chapters
             val expected = if (strictMerge) editions else editions.filterKeys { it == title.url }
-            check(rendered == expected.keys && list.none { it.scanlator?.contains("Loading") == true })
+            check(WebView.visited.size == loading + expected.size) { "A partial preview skipped an edition" }
+            check(rendered == setOf(if (strictMerge) path else title.url))
+            check(list.none { it.scanlator?.contains("Loading") == true })
             check(list.size == expected.size * 4 && list.distinctBy { it.url }.size == list.size)
             for ((url, entry) in expected) {
                 val release = list.single { it.url == url + chapter }

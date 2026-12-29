@@ -1,5 +1,18 @@
 # Changelog
 
+## Reader and library updates · 29 December 2026
+
+Refresh **Browse → Extensions** and tap **Update** for each source you use. Keep the existing store and library.
+
+- When a previously saved, unfiltered chapter list shrinks by 20% or more, all five sources check it again before accepting a shorter list. Conflicting short lists stop the refresh. A confirmed removal can still take effect.
+- **MangaFire Web 1.6.17** preserves the chapter addresses of merged editions through repeated title renames, including releases added between renames.
+- **MangaFire Web 1.6.17 and Comix Web 1.6.9** wait for conflicting page counts to settle. When the reader reuses an image slot, the extension waits for the new page to load before saving its link. Two pages can still use the same artwork.
+- **MangaDistrict Merge 1.6.8** can open matching editions without loading every title twice in WebView. A saved refresh still checks each edition.
+- **MangaDistrict Web 1.6.22, MangaDistrict Merge 1.6.8 and ToonGod Web 1.6.9** recognize more chapter totals and prefer the book’s title and credits over headings and credits in other widgets.
+- All five sources read image options with an implied 1× size and preserve commas inside image addresses.
+
+The [Windows checker](docs/MAINTENANCE.md) now flags missing release links even when the total number of chapters stays the same or grows. It also compares MangaDistrict chapter names and translation groups across both loading modes and distinguishes page numbers from HTTP errors.
+
 ## Windows checker · 29 December 2026
 
 Double-clicking [check.cmd](docs/MAINTENANCE.md) checks all five extensions with AI off. Optional OpenAI or local Gemma advice requires an explicit command. This change needs no phone update.

@@ -119,6 +119,8 @@ test('MangaFire does not turn empty srcset entries, loading icons or off-site ar
     assert.equal(catalog('src="//bad.invalid/images/poster/fake.webp" data-src="' + posterThumb + '"'), poster);
     assert.equal(catalog('src="/covers/other.webp"'), base + '/covers/other.webp?mf_cover=1.6.13');
     assert.equal(catalog('srcset="' + posterThumb + ' 2x, https://mfcdn.nl/images/poster/other@50.webp 1x"'), poster);
+    assert.equal(catalog('data-srcset="data:image/gif;base64,blank, ' + posterThumb +
+        ', https://bad.invalid/advert.webp 9x"'), poster);
 });
 
 test('duplicate MangaFire cards keep the full poster in either order and refresh its cache parameter once', () => {
@@ -634,6 +636,25 @@ test('MangaFire reads the largest advertised page when only a preview is in src'
     const middle = f.document.querySelector('[alt="Page 2"]');
     middle.setAttribute('src', img('tiny'));
     middle.setAttribute('srcset', img('tiny') + ' 1x, ' + img(2) + ' 2x');
+    assert.deepEqual(f.run().pages, [img(1), img(2), img(3)]);
+});
+
+test('MangaFire waits when a short count conflicts with mounted controls or pages', () => {
+    for (const radius of [0, 3]) {
+        const f = lazyReader(3, radius);
+        const first = f.document.querySelector('[data-label="1"]');
+        if (radius) while (first.nextElementSibling) first.nextElementSibling.remove();
+        first.setAttribute('aria-label', 'Page 1 of 1');
+        assert.equal(f.step().state, 'wait');
+        first.setAttribute('aria-label', 'Page 1 of 3');
+        assert.deepEqual(f.run().pages, [img(1), img(2), img(3)]);
+    }
+});
+
+test('MangaFire prefers the updated page src to a stale currentSrc on a recycled image', () => {
+    const f = lazyReader(3);
+    const middle = f.document.querySelector('[alt="Page 2"]');
+    Object.defineProperty(middle, 'currentSrc', {value: img(1)});
     assert.deepEqual(f.run().pages, [img(1), img(2), img(3)]);
 });
 

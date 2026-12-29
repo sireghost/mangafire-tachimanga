@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
 // the stored URL, so keep that URL and use the newer address for navigation.
 // Only follow the same series ID and (for a reader) the same release ID.
 private const val LIVE_PATH = "mangafireweb.currentPath"
+private const val EDITION_PATH = "mangafireweb.editionPath"
 internal fun String.releaseId() = trimEnd('/').substringAfterLast('/')
 
 internal fun SManga.liveSeriesPath(saved: String): String {
@@ -27,6 +28,46 @@ internal fun SManga.retainIdentity(saved: SManga, path: String) {
 internal fun SChapter.liveChapterPath(): String {
     val live = (memo[LIVE_PATH] as? JsonPrimitive)?.content ?: return url
     return if (validChapter(live, url.substringBefore("/chapter/")) && live.releaseId() == url.releaseId()) live else url
+}
+
+// A release added after a rename has the newer slug in its saved URL. Keep
+// its original edition too, since two editions can share both IDs.
+internal fun SChapter.rememberEdition(edition: String) {
+    if (!url.startsWith("$edition/chapter/"))
+        memo = JsonObject(memo + (EDITION_PATH to JsonPrimitive(edition)))
+}
+
+internal fun editionHistory(paths: List<String>, history: List<SChapter>): Map<String, List<SChapter>> {
+    val result = paths.associateWith { mutableListOf<SChapter>() }
+    if (history.isEmpty()) return result
+    val byId = paths.groupBy { it.substringBefore('-') }
+    val aliases = mutableMapOf<String, String?>()
+    val unknown = mutableListOf<SChapter>()
+    for (row in history) {
+        val parent = row.url.substringBefore("/chapter/")
+        val choices = byId[parent.substringBefore('-')] ?: continue
+        val owner = when {
+            parent in result -> parent
+            choices.size == 1 -> choices.single()
+            else -> (row.memo[EDITION_PATH] as? JsonPrimitive)?.content?.takeIf { it in choices }
+        }
+        if (owner == null) {
+            unknown.add(row)
+            continue
+        }
+        result.getValue(owner).add(row)
+        // An older version only recorded the live link on pre-rename rows.
+        // Use it as evidence for siblings only when the mapping is unique.
+        if (choices.size > 1 && LIVE_PATH in row.memo) {
+            val live = row.liveChapterPath().substringBefore("/chapter/")
+            if (live !in result) aliases[live] = if (live !in aliases || aliases[live] == owner) owner else null
+        }
+    }
+    for (row in unknown) {
+        val owner = aliases[row.url.substringBefore("/chapter/")] ?: continue
+        result.getValue(owner).add(row)
+    }
+    return result
 }
 
 internal class ChapterIdentity(private val parent: String, private val history: List<SChapter>) {

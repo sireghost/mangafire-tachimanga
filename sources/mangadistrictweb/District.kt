@@ -119,7 +119,8 @@ private fun String.plainSlug(start: Int): Boolean {
     return true
 }
 
-private val srcsetEntry = Regex("""(?:^|,\s*)(\S+)\s+(\d+(?:\.\d+)?)[wx]\s*(?=,|$)""")
+private val srcsetUrl = Regex("""[^\s,]\S*""")
+private val srcsetDescriptor = Regex("""\d+w|(?:\d*\.)?\d+(?:[Ee][+-]?\d+)?x""")
 private val SRCSETS = arrayOf("data-srcset", "data-lazy-srcset", "data-original-srcset", "srcset")
 private val ORIGINALS = arrayOf("data-mature-static", "data-original", "data-original-src")
 private val DIRECT = arrayOf("data-src", "data-lazy-src", "data-original", "data-original-src", "data-mature-static", "data-default-src")
@@ -139,14 +140,31 @@ private fun Element.srcset(largest: Boolean): String? {
         if (entries.isEmpty()) continue
         var best: String? = null
         var size = 0.0
-        for (match in srcsetEntry.findAll(entries)) {
-            val width = match.groupValues[2].toDoubleOrNull() ?: continue
-            if (width <= 0 || best != null && (if (largest) width <= size else width >= size)) continue
-            best = asset(match.groupValues[1]) ?: continue
-            size = width
+        // Match ResponsiveImages.js, including commas inside a URL and
+        // the implicit 1x density of a candidate with no descriptor.
+        var index = 0
+        while (index < entries.length) {
+            val token = srcsetUrl.find(entries, index) ?: break
+            index = token.range.last + 1
+            var address = token.value
+            var value = 1.0
+            if (address.endsWith(',')) {
+                address = address.trimEnd(',')
+            } else {
+                val end = entries.indexOf(',', index).takeIf { it >= 0 } ?: entries.length
+                val descriptor = entries.substring(index, end).trim()
+                index = end + 1
+                if (descriptor.isNotEmpty()) {
+                    if (!srcsetDescriptor.matches(descriptor)) continue
+                    value = descriptor.dropLast(1).toDoubleOrNull() ?: continue
+                    if (!value.isFinite() || value <= 0) continue
+                }
+            }
+            if (best != null && (if (largest) value <= size else value >= size)) continue
+            best = asset(address) ?: continue
+            size = value
         }
         if (best != null) return best
-        if (entries.none { it.isWhitespace() || it == ',' }) asset(entries)?.let { return it }
     }
     return null
 }
@@ -191,8 +209,10 @@ private val ACTIVE_PAGE = QueryParser.parse(".current, [aria-current=page]")
 private val MAIN_CONTENT = QueryParser.parse(".c-page-content, .c-tabs, .site-content, main")
 private val NO_RESULTS = QueryParser.parse(".no-results, .no-result, .no-posts, .not-found")
 private val ACCESS_NOTICE = QueryParser.parse("#challenge-running, #challenge-stage, form.post-password-form, .chapter-protected, .chapter-login-required")
-private val SERIES_TITLE = QueryParser.parse("h1")
+private val SERIES_TITLE = QueryParser.parse("h1.mtp-title")
+private val LEGACY_TITLE = QueryParser.parse(".post-title h1")
 private val SERIES_HEADER = QueryParser.parse(".mtp-hero-grid")
+private val SERIES_CREDITS = QueryParser.parse(".mtp-credits")
 private val ALTERNATE_NAMES = QueryParser.parse(".mtp-alt .mtp-clamp-body")
 private val CREDIT_ROWS = QueryParser.parse(".mtp-credit, .post-content_item")
 private val CREDIT_LABEL = QueryParser.parse("dt, .summary-heading")
@@ -201,7 +221,8 @@ private val SUMMARY = QueryParser.parse(".mtp-summary .mtp-clamp-body, .summary_
 private val META_COVER = QueryParser.parse("meta[property=og:image]")
 private val DETAIL_COVER = QueryParser.parse(".mtp-cover img, .summary_image img")
 private val GENRES = QueryParser.parse(".mtp-genres .mtp-chip, .genres-content a")
-private val CHAPTER_LIST = QueryParser.parse("#mtp-chapters, .listing-chapters_wrap, .page-content-listing")
+private val CHAPTER_LIST = QueryParser.parse("#mtp-chapters")
+private val LEGACY_LIST = QueryParser.parse(".listing-chapters_wrap")
 private val CHAPTER_ROWS = QueryParser.parse(".mtp-ch, .wp-manga-chapter")
 private val CHAPTER_LINK = QueryParser.parse("a.mtp-ch-a[href]")
 private val OTHER_LINK = QueryParser.parse("a[href]")
@@ -276,12 +297,13 @@ private fun catalog(doc: Document, page: Int, fullCovers: Boolean): JSONObject {
     return JSONObject().put("items", JSONArray(items.values.toList())).put("next", next && items.isNotEmpty())
 }
 
+private val countPrefix = Regex("""(?i)^(?:(?:total\s+)?(?:chapters?|releases?)|total)\s*[:：]\s*""")
 private val releaseRange = Regex("""(?i)(?:showing\s+)?(?:\d+\s*(?:[-–—]|to)\s*)?\d+\s*(?:of|/)\s*(\d+)(?:\s+(?:chapters?|releases?))?""")
 private val releaseLabel = Regex("""(?i)(?:chapters?|releases?)\s*\((\d+)\)""")
 
 private fun series(doc: Document, requestPath: String, fetchChapters: Boolean, fullCovers: Boolean, savedCount: Int): JSONObject {
     val path = titlePath(requestPath) ?: throw IOException("Invalid series address.")
-    val heading = doc.selectFirst(SERIES_TITLE)
+    val heading = doc.selectFirst(SERIES_TITLE) ?: doc.selectFirst(LEGACY_TITLE) ?: doc.selectFirst("h1")
     if (heading == null || !heading.hasText()) throw IOException("This title could not be loaded.")
     val title = heading.text().trim()
     // The title header contains the credits, poster and description on the
@@ -290,7 +312,8 @@ private fun series(doc: Document, requestPath: String, fetchChapters: Boolean, f
     val headerScope = heading.closest(SERIES_HEADER)
     val details = if (headerScope?.selectFirst(CREDIT_ROWS) != null) headerScope else doc
     val credits = mutableMapOf<String, String>()
-    for (row in details.select(CREDIT_ROWS)) {
+    val scoped = details.selectFirst(SERIES_CREDITS)?.select(CREDIT_ROWS)
+    for (row in scoped?.takeIf { it.isNotEmpty() } ?: details.select(CREDIT_ROWS)) {
         val label = row.value(CREDIT_LABEL).lowercase().replace(NON_LETTER, "")
         val name = if (label in listOf("authors", "artists", "genres")) label.dropLast(1) else label
         val field = row.selectFirst(CREDIT_VALUE) ?: continue
@@ -309,7 +332,7 @@ private fun series(doc: Document, requestPath: String, fetchChapters: Boolean, f
     if (alternate.isNotBlank()) info.put("alternate", alternate)
     val result = JSONObject().put("info", info)
     if (!fetchChapters) return result
-    val list = doc.selectFirst(CHAPTER_LIST)
+    val list = doc.selectFirst(CHAPTER_LIST) ?: doc.selectFirst(LEGACY_LIST) ?: doc.selectFirst(".page-content-listing")
         ?: throw IOException("No chapter section was found for this series.")
     fun incomplete(): Nothing = throw IOException("MangaDistrict returned an incomplete chapter list. Please retry.")
     if (list.attr("aria-busy") == "true") incomplete()
@@ -327,7 +350,8 @@ private fun series(doc: Document, requestPath: String, fetchChapters: Boolean, f
         val scanlator = row.selectFirst(CHAPTER_GROUP)?.text().orEmpty()
         releases[chapter] = ChapterData(chapter, name, date, scanlator)
     }
-    val count = list.value(".mtp-count").ifBlank { credits["chapters"].orEmpty() }.replace(",", "")
+    val count = list.value(".mtp-count").ifBlank { credits["chapters"].orEmpty() }
+        .replace(",", "").replaceFirst(countPrefix, "")
     val header = (releaseRange.matchEntire(count) ?: releaseLabel.matchEntire(count))
         ?.groupValues?.get(1)?.toIntOrNull() ?: count.substringBefore(' ').toIntOrNull()
     val volumes = list.select(VOLUME_LIST).mapNotNull { it.attr("data-count").toIntOrNull() }

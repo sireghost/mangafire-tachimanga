@@ -18,11 +18,11 @@ The default tool cache is `build/tool-cache/` in this checkout. Git ignores it. 
 The tests use the current signed files in `jar/` and `apk/`. They check manifests, source IDs, settings, search, updates and page order against [Tachimanga’s public host interfaces](https://github.com/tachimanga/Tachidesk-Server/tree/2e52214106ffab02d13ff61a620def78414a8a45), including OkHttp 4 and 5. The browser tests execute the scripts embedded in each JAR. The older MangaFire benchmark package is pinned by commit and SHA-256 in [host-tests.json](../tools/host-tests.json).
 
 - `-LoadCycles` runs repeated refreshes with 2,499 releases per source and a 96 MiB heap. Timings cover desktop code with prepared responses.
-- `-UpgradeFrom` requires a trusted earlier store commit available locally. The test extracts archived JARs from Git, checks the exact blob IDs and compares saved preferences, chapter links, scanlators and reader pages after upgrading. Only selected extensions with newer versions are tested.
+- `-UpgradeFrom` requires a trusted earlier store commit available locally. The test extracts archived JARs from Git, checks the exact blob IDs and compares saved preferences, chapter links, scanlators and reader pages after upgrading. MangaFire 1.6.8 and 1.6.9 predate the settings screen, so the test checks all seven languages without saving preferences on those versions. Only selected extensions with newer versions are tested.
 - For an optional browser check, run the following in a Python virtual environment. `-WebKit` runs the signed extensions’ OkHttp 5 and upgrade tests with a phone-sized WebKit viewport. The last command also checks slow reader navigation at phone and desktop sizes. Playwright serves the test documents and images locally. Installation prompts, actual iOS performance and live website behavior still need device checks.
 
 ```powershell
-python -m pip install playwright==1.56.0
+python -m pip install playwright==1.66.1
 python -m playwright install webkit
 .\test.ps1 -Source all -WebKit -UpgradeFrom fe731984e252804ae6a28186074894be1d56f45b
 python tests/webkit_smoke.py

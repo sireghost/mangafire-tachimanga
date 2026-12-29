@@ -33,6 +33,8 @@ def summary(slug, report):
         extra = row.get("count") or row.get("format") or row.get("reason", "").replace("_", " ")
         if row.get("reason") == "count_drop":
             extra = f"{row['count']} now, previously {row['previous']}"
+        if row.get("reason") == "release_change":
+            extra = f"{row['missing']} of {row['previous']} previous release links missing"
         if row.get("http") and row["status"] != "pass":
             extra += f" HTTP {row['http']}"
         return f"{stage} {row['status']}" + (f" ({extra})" if extra else "")

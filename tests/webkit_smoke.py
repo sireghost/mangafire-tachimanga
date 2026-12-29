@@ -56,14 +56,15 @@ def fixture(folder, action):
 # like a site that cancels a previous render after navigation. Only three
 # numbered slots are mounted, and the controls run in reverse order.
 READER = r"""
-({fire, delay}) => {
+({fire, delay, recycle}) => {
     const buttonClass = fire ? 'reader-progress__segment' : 'rpage-progress__seg';
     const active = fire ? 'reader-progress__segment--active' : 'is-active';
     const slots = fire ? 'reader' : 'rpage-main rpage-main--long-strip';
     document.body.innerHTML = '<div class="rpage"><div class="' + slots +
         '"><div id="pictures"></div><div id="bar"></div></div></div>';
     const bar = document.getElementById('bar'), pictures = document.getElementById('pictures');
-    const order = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+    const order = Array.from({length: recycle ? 10 : 9}, (_, i) => i + 1);
+    const start = recycle ? 6 : 5;
     const url = i => (fire ? 'https://mfcdn.nl/mf/' : 'https://abc.example.site/hi/') + i + '.webp';
     window.expectedPages = order.map(url);
     window.moves = [];
@@ -76,17 +77,27 @@ READER = r"""
     let timer;
     for (const i of [...order].reverse()) {
         const button = document.createElement('button');
-        button.className = buttonClass + (i === 5 ? ' ' + active : '');
-        button.setAttribute('aria-label', fire ? 'Page ' + i + ' of 9' : 'Go to page ' + i);
+        button.className = buttonClass + (i === start ? ' ' + active : '');
+        button.setAttribute('aria-label', fire ? 'Page ' + i + ' of ' + order.length : 'Go to page ' + i);
         button.dataset.label = i;
         button.onclick = () => {
             window.moves.push(i);
             clearTimeout(timer);
-            timer = setTimeout(() => render(i), delay);
+            if (recycle) {
+                // Reuse the same three elements even when a page moves
+                // into a different slot. Their URLs lag behind the labels.
+                const last = Math.min(order.length, Math.max(i + 1, 3));
+                const images = pictures.querySelectorAll('img');
+                images.forEach((img, slot) => {
+                    img.alt = 'Page ' + (last - slot);
+                    img.parentElement.dataset.page = last - slot;
+                });
+                timer = setTimeout(() => images.forEach((img, slot) => { img.src = url(last - slot); }), delay);
+            } else timer = setTimeout(() => render(i), delay);
         };
         bar.appendChild(button);
     }
-    render(5);
+    render(start);
 }
 """
 
@@ -96,6 +107,16 @@ def scripts(slug, action, path):
     source = BUILD / "webview-test.json" if fire else BUILD / "tests" / (slug + "-scripts.json")
     data = json.loads(source.read_text(encoding="utf-8"))
     script = data["start" if fire else "install"]
+    # A partial test run can leave exports from a previous build on disk.
+    parts = ["ResponsiveImages"]
+    if not fire:
+        parts.append("ReaderCore")
+    if fire or slug == "comixweb":
+        parts.append("PageWindow")
+    parts.append("MangaFire" if fire else SITES[slug]["parser"])
+    expected = "\n".join((ROOT / "web" / f"{name}.js").read_text(encoding="utf-8") for name in parts)
+    if expected not in script.replace("\r\n", "\n"):
+        raise ValueError(f"Stale {slug} WebView export. Finish test.ps1 -Source {slug} before running this check.")
     # Replace the sample request only, preserving the signed loader and parser.
     sample = data["options"] if fire else re.search(
         r"window\.__sourceRead = createWebReader\((\{[^\n]+\})\);", script
@@ -183,14 +204,21 @@ def check(browser, mobile):
     for slug, (folder, series, chapter) in CASES.items():
         spec = SITES[slug]
         archive = "/" + spec["archive"] + ("" if spec["archive"] == "browse" else "/")
-        for action, path in [("catalog", archive), ("series", series), ("reader", series.rstrip("/") + "/" + chapter)]:
+        reader = series.rstrip("/") + "/" + chapter
+        scenarios = [("catalog", archive), ("series", series), ("reader", reader)]
+        if mobile and folder in ("fire", "comix"):
+            scenarios.append(("recycle", reader))
+        for scenario, path in scenarios:
+            recycled = scenario == "recycle"
+            action = "reader" if recycled else scenario
             html = fixture(folder, action)
             address = spec["home"] + path
             page.unroute("**/*")
             load_document(page, address, html)
             moving = action == "reader" and folder in ("fire", "comix")
             if moving:
-                page.evaluate(READER, {"fire": folder == "fire", "delay": 2300 if mobile else 75})
+                delay = 900 if recycled else 2300 if mobile else 75
+                page.evaluate(READER, {"fire": folder == "fire", "delay": delay, "recycle": recycled})
             start, step = scripts(slug, action, path)
             deadline = monotonic() + 22
             result = json.loads(page.evaluate(start))
@@ -207,8 +235,9 @@ def check(browser, mobile):
                 rows = result["chapters"]
                 assert len(rows) == len({row["url"] for row in rows}) == (1 if folder == "fire" else 4)
             elif moving:
-                assert result["pages"] == page.evaluate("window.expectedPages")
-                assert page.evaluate("window.moves.at(-1)") == 5
+                expected = page.evaluate("window.expectedPages")
+                assert result["pages"] == expected, (slug, scenario, result["pages"], page.evaluate("window.moves"))
+                assert page.evaluate("window.moves.at(-1)") == (6 if recycled else 5)
             else:
                 assert len(result["pages"]) == len(set(result["pages"])) == 3
         print("Phone viewport" if mobile else "Desktop viewport", slug, "passed")

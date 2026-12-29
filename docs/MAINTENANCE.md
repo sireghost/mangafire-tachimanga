@@ -18,7 +18,11 @@ The most recent live and offline summaries are separate files in `build/sitechec
 
 If the main Comix site times out or has a server outage during search, chapter loading or reading, the checker can test the other domains already supported by the extension. It stops on access blocks, rate limits and possible layout changes. A domain is recommended only when all five checks pass. The original failure stays in the report. To use a working domain, select it under **Comix domain** in the source settings. Your library stays in place.
 
-The first successful live sample establishes a local count for each title and chapter. Later checks flag a drop of 20% or more for review. A new release starts a separate page count. A blocked request, an offline test or a shorter list cannot replace a known higher count for the same sample. Only the counts and hashed sample paths are kept in `build/sitecheck/counts/`. If you confirm a site deliberately removed releases, you can reset that source by removing its count files.
+The first successful live sample establishes a local count for each title and chapter. Later checks flag a drop of 20% or more for review. A new release starts a separate page count. A blocked request, an offline test or a shorter list cannot replace a known higher count for the same sample.
+
+The checker also flags a change if at least 20% of the previous release links disappear, even if the total grows. It ignores reordering and changes to the text after a Comix release ID. For example, replacing two of ten releases triggers a review. The checker keeps the previous reference until the sample recovers or you reset it.
+
+Only counts and hashes of the public sample paths and release links are kept in `build/sitecheck/counts/`. The hashes stay on this PC. If you confirm that the website deliberately changed the releases, remove that source’s count files to start a new comparison.
 
 ## What gets tested
 
@@ -26,7 +30,7 @@ The checker verifies each JAR against [the release inventory](../sources/release
 
 The browser uses local image placeholders for layout. The live check reads up to 64 bytes from one cover and one reader image to verify their file signatures. This checks availability and format. It cannot assess visual quality, prove every image loads or verify an iPhone installation.
 
-Both MangaDistrict packages reuse the same public responses. Each package’s direct parser and WebView parser read the same markup. The checker compares their results, including the chapter links and creator credits. The offline host tests separately exercise edition merging, scanlators and migration.
+Both MangaDistrict packages reuse the same public responses. Each package’s direct parser and WebView parser read the same markup. The checker compares the creator credits and the ordered chapter links, names and translation groups. The offline host tests separately exercise edition merging, scanlator selection and migration.
 
 ## Optional repair suggestions
 

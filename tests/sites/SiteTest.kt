@@ -23,6 +23,7 @@ import org.json.JSONObject
 import org.tachiyomi.ChildFirstClassLoader
 import org.tachiyomi.ChildFirstClassLoader2
 import test.host.checkConcurrentSearch
+import test.host.checkShortChapterList
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.addSingleton
 import java.io.File
@@ -178,6 +179,7 @@ private suspend fun testSite(slug: String, spec: JSONObject, app: Application) {
         }
         simulatedBrowser(source, slug)
         checkConcurrentSearch(source, "/${spec.getString("series")}/example/")
+        checkShortChapterList(source)
         check(WebView.visited.size == WebView.destroyed)
         println("Passed $slug with all three loaders, WebView polling, errors, cancellation, recovery and cleanup.")
     }

@@ -24,8 +24,23 @@ TEST_PATHS = {
 }
 
 
-def compare_count(directory, stage, sample, row, *, remember=True):
-    """Track only counts for a fixed public title or a single exact release."""
+def release_keys(slug, urls):
+    """Keep distinct translations and nested volumes, ignoring Comix slug edits."""
+    keys = []
+    for url in urls:
+        path = url.rstrip("/")
+        if slug == COMIX:
+            title, _, release = path.rpartition("/")
+            number = release.partition("-")[0]
+            if number.isdigit():
+                path = title + "/" + number
+        keys.append(hashlib.sha256(path.encode()).hexdigest())
+    require(len(keys) == len(set(keys)), "duplicate_chapters")
+    return sorted(keys)
+
+
+def compare_count(directory, stage, sample, row, *, remember=True, releases=None):
+    """Track counts and hashed release identities for one fixed public sample."""
     key = hashlib.sha256(sample.encode()).hexdigest()
     directory.mkdir(exist_ok=True, parents=True)
     target = directory / (stage + ".json")
@@ -41,12 +56,26 @@ def compare_count(directory, stage, sample, row, *, remember=True):
                 # A genuine publication change still warrants a manual check.
                 row.update(status="review", reason="count_drop", previous=previous)
                 return
-            if row["count"] <= previous:
+            # A site can replace old chapter URLs while keeping the same
+            # count. Ignore ordering and never promote a suspect new baseline.
+            known = saved.get("releases")
+            comparable = (releases is not None and isinstance(known, list) and len(known) == previous
+                          and all(isinstance(item, str) and len(item) == 64 for item in known))
+            if comparable:
+                missing = len(set(known).difference(releases))
+                if missing * 5 >= previous:
+                    row.update(status="review", reason="release_change", missing=missing, previous=previous)
+                    return
+            # Add hashes to an existing count-only file on the next full check.
+            if row["count"] < previous or row["count"] == previous and (releases is None or comparable):
                 return
     if not remember:
         return
+    snapshot = {"key": key, "count": row["count"]}
+    if releases is not None:
+        snapshot["releases"] = releases
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=directory, delete=False) as out:
-        json.dump({"key": key, "count": row["count"]}, out)
+        json.dump(snapshot, out)
     os.replace(out.name, target)
 
 
@@ -152,7 +181,7 @@ def inspect(browser, packages, slug, shared, fixtures=None, *, mirror=None):
             session.open("series", path)
             data = session.read(packages, slug, "series", path)
             urls = check_series(slug, data, path)
-            return (urls[0], data["info"].get("cover")), {"count": len(urls)}
+            return (urls[0], data["info"].get("cover"), release_keys(slug, urls)), {"count": len(urls)}
 
         def reader():
             session.open("reader", series[0] + ("?style=list" if slug in DISTRICTS else ""))
@@ -167,8 +196,9 @@ def inspect(browser, packages, slug, shared, fixtures=None, *, mirror=None):
             value = check_stage(stages, stage, examine)
             if value and not offline and stage in ("chapters", "reader"):
                 identity = path if stage == "chapters" else series[0]
+                trusted = stage == "chapters" or stages["chapters"]["status"] == "pass"
                 compare_count(ROOT / "build/sitecheck/counts" / slug, stage, identity, stages[stage],
-                              remember=mirror is None)
+                              remember=mirror is None and trusted, releases=value[2] if stage == "chapters" else None)
             if stages[stage]["status"] == "review":
                 stages[stage]["elements"] = session.evidence()
             return value

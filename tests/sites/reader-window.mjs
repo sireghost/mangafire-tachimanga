@@ -4,6 +4,73 @@ import { test } from 'node:test';
 // Exercise each signed reader through its own DOM and normal controls. Advance
 // a virtual clock so even very slow loads need no network access or real delay.
 export function checkReaderTiming(name, open) {
+    test(name + ' tracks reused slots through already collected neighbors', () => {
+        const {bar, render, step, expected} = open(10, 6);
+        render(6, 1);
+        const slots = [...bar.parentElement.querySelectorAll('img')].sort((a, b) =>
+            a.getAttribute('alt').localeCompare(b.getAttribute('alt')));
+        assert.equal(slots.length, 3);
+        const buttons = Array.from(bar.children, old => old.cloneNode(true));
+        bar.replaceChildren(...buttons);
+        let current = 6, pending;
+        buttons.forEach((button, i) => button.addEventListener('click', () => {
+            current = i + 1;
+            const first = Math.min(8, Math.max(current - 1, 1));
+            slots.forEach((img, slot) => {
+                img.setAttribute('alt', 'Page ' + (first + slot));
+                img.closest('[data-page]')?.setAttribute('data-page', first + slot);
+            });
+            pending = () => slots.forEach((img, slot) => img.setAttribute('src', expected[first + slot - 1]));
+        }));
+        // The middle window contains pages 3 and 5, which have already
+        // been seen in different slots. Their current nodes can move again.
+        for (let poll = 0; poll < 35; poll++) {
+            const finish = pending;
+            const result = step(130);
+            if (result.state === 'done') {
+                assert.deepEqual(result.pages, expected);
+                assert.equal(current, 6);
+                return;
+            }
+            assert.equal(result.state, 'wait');
+            if (finish && finish === pending) {
+                pending = null;
+                finish();
+            }
+        }
+        assert.fail('the three-slot reader did not finish');
+    });
+
+    test(name + ' waits for a recycled image to update and allows genuinely repeated artwork', () => {
+        const {bar, render, step, expected} = open(3, 1);
+        render(1, 0);
+        const img = bar.parentElement.querySelector('img');
+        const buttons = Array.from(bar.children, old => old.cloneNode(true));
+        bar.replaceChildren(...buttons);
+        let current = 1;
+        buttons.forEach((button, i) => button.addEventListener('click', () => {
+            current = i + 1;
+            img.setAttribute('alt', 'Page ' + current);
+            img.closest('[data-page]')?.setAttribute('data-page', current);
+        }));
+        step(0);
+        step(200);
+        assert.equal(current, 2);
+        // The label has changed but the old src is still in the DOM.
+        assert.equal(step(100).state, 'wait');
+        assert.equal(step(600).state, 'wait');
+        assert.equal(step(1500).state, 'wait');
+        assert.equal(current, 2);
+        img.setAttribute('src', expected[1]);
+        assert.equal(step(100).state, 'wait');
+        assert.equal(current, 3);
+        // Page three really uses the same art as page two.
+        assert.equal(step(100).state, 'wait');
+        assert.equal(step(1200).state, 'wait');
+        assert.deepEqual(step(3900).pages, [expected[0], expected[1], expected[1]]);
+        assert.equal(current, 1);
+    });
+
     const count = 21, start = 9;
     for (const mode of ['slow render', 'disabled buttons', 'late neighbors', 'missed click']) {
         test(name + ' reader recovers from ' + mode + ' and restores its starting page', () => {

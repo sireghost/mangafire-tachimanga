@@ -7,13 +7,13 @@ import os
 from pathlib import Path
 import re
 import subprocess
-import tempfile
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
 
 from google.protobuf import json_format
 
+from tool_cache import default_cache
 from update_repo import (
     ANDROID, BASE, FORMATS, RELEASES, REPOSITORY, ROOT, STORE_TAG, check_package_paths,
     checksum_lines, load_schema, packages, tracked_files, validate_build,
@@ -249,7 +249,8 @@ def check_download(pair):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--previous", help="Previous release tag or commit to compare against")
-    parser.add_argument("--cache", type=Path, default=Path(tempfile.gettempdir()) / "tachimanga-mf-build")
+    parser.add_argument("--cache", type=Path, default=default_cache(ROOT),
+                        help="Directory prepared by build.ps1 (default: build/tool-cache).")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--assets", action="store_true", help="Check public release assets before pushing the indexes")
     mode.add_argument("--online", action="store_true", help="Check assets and all published branches")

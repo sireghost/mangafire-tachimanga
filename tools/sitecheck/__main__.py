@@ -15,6 +15,7 @@ from playwright.sync_api import Error as BrowserError, sync_playwright
 from . import Packages, RELEASES, ROOT, SITES
 from .checks import check_source
 from .diagnosis import FIELDS, cases_for, diagnose
+from ..tool_cache import default_cache
 
 
 KEY_ENV = "TACHIMANGA_OPENAI_API_KEY"
@@ -142,7 +143,8 @@ def main():
     model.add_argument("--openai", dest="provider", action="store_const", const="openai",
                        help="Ask OpenAI about live parser failures only. Uses one paid request. "
                             f"Enter a key when prompted or set {KEY_ENV}.")
-    parser.add_argument("--cache", type=Path, default=Path(tempfile.gettempdir()) / "tachimanga-mf-build")
+    parser.add_argument("--cache", type=Path, default=default_cache(ROOT),
+                        help="Directory prepared by build.ps1 (default: build/tool-cache).")
     args = parser.parse_args()
     if args.offline and args.provider == "openai":
         parser.error("--offline cannot be combined with --openai")

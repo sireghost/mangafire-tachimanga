@@ -6,6 +6,8 @@
 
 Use Windows, PowerShell 7.4 or newer and Node.js 22 or newer. Run the commands from the repository root. The first run downloads pinned build tools and test dependencies. Tests use synthetic data and do not access a personal library or contact a manga site.
 
+The default tool cache is `build/tool-cache/` in this checkout. Git ignores it. To share tools between checkouts, use the same absolute path with `-Cache` on both PowerShell scripts and `--cache` on the Python verifier and site checker.
+
 ```powershell
 .\test.ps1 -Source all
 .\test.ps1 -Source comixweb

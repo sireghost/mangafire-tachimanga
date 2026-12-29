@@ -59,6 +59,8 @@ $env:PLAYWRIGHT_BROWSERS_PATH = '0'
 .\check.cmd --offline
 ```
 
+Setup keeps the verified tools in `build/tool-cache/` so Windows can clear temporary files without breaking the checker. If a previous setup still has its tools in the temporary directory, the checker can use them until you run setup again. For a missing Java dependency, run `.\build.ps1 -MetadataOnly` and then `.\check.cmd --offline`. This preserves saved counts and signed packages.
+
 ## Command line
 
 | Command | Scope |

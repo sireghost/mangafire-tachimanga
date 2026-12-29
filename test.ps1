@@ -1,7 +1,7 @@
 #requires -Version 7.4
 [CmdletBinding()]
 param(
-    [string] $Cache = (Join-Path ([System.IO.Path]::GetTempPath()) 'tachimanga-mf-build'),
+    [string] $Cache = (Join-Path $PSScriptRoot 'build/tool-cache'),
     [ValidateSet('all', 'mangafireweb', 'mangadistrictweb', 'mangadistrictmergeweb', 'comixweb', 'toongodweb')]
     [string[]] $Source = @('all'),
     [ValidateRange(0, 100000)]

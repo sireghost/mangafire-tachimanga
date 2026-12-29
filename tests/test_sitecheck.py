@@ -10,9 +10,10 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from tools.sitecheck import (COMIX, DISTRICT, FIRE, MERGE, RELEASES, SITES, STAGES, TOON,
+from tools.sitecheck import (COMIX, DISTRICT, FIRE, MERGE, RELEASES, ROOT, SITES, STAGES, TOON,
                              Finding, check_status, store_jar, valid_asset, valid_path)
 from tools.sitecheck.diagnosis import advice, cases_for, diagnose, local_model
+from tools.tool_cache import default_cache
 
 
 def result(stage="cover", status="review", reason="catalog_cover"):
@@ -28,6 +29,21 @@ def reply(**kwargs):
 
 
 class SafetyTests(unittest.TestCase):
+    def test_project_cache_survives_temporary_file_cleanup(self):
+        with tempfile.TemporaryDirectory() as folder, patch("tempfile.gettempdir", return_value=folder):
+            root = Path(folder) / "checkout"
+            current = root / "build/tool-cache"
+            old = Path(folder) / "tachimanga-mf-build"
+            self.assertEqual(default_cache(root), current)
+            java = old / "jdk/bin/java.exe"
+            java.parent.mkdir(parents=True)
+            java.touch()
+            self.assertEqual(default_cache(root), old)
+            current.mkdir(parents=True)
+            self.assertEqual(default_cache(root), current)
+            java.unlink()
+            self.assertEqual(default_cache(root), current)
+
     def test_hash_and_inventory(self):
         self.assertEqual(set(SITES), set(RELEASES))
         for slug in SITES:
@@ -398,7 +414,7 @@ class BrowserTests(unittest.TestCase):
     def test_mirror_replay_uses_the_same_jar_without_network_or_baseline_writes(self):
         from tools.sitecheck import Packages
         from tools.sitecheck.checks import fixtures_for, inspect
-        cache = Path(tempfile.gettempdir()) / "tachimanga-mf-build"
+        cache = default_cache(ROOT)
         with sync_playwright() as pw, Packages(cache, [COMIX]) as packages:
             browser = pw.webkit.launch(headless=True)
             try:
@@ -468,7 +484,7 @@ class BrowserTests(unittest.TestCase):
     def test_real_packages_on_changed_and_blocked_pages(self):
         from tools.sitecheck import Packages
         from tools.sitecheck.checks import fixtures_for, inspect
-        cache = Path(tempfile.gettempdir()) / "tachimanga-mf-build"
+        cache = default_cache(ROOT)
         data = fixtures_for(FIRE)
         with sync_playwright() as pw, Packages(cache, [FIRE]) as packages:
             browser = pw.webkit.launch(headless=True)

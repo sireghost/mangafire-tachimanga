@@ -113,6 +113,18 @@ export function madaraCases(open, slug, path, chapter, series, reader) {
         page.document.querySelector('#image-0').setAttribute('data-src', expected[0]);
         assert.deepEqual(page.step().pages, expected);
     });
+    test(slug + ' uses the active reader and pager when a hidden layout is also present', () => {
+        const expected = open('reader', reader, chapter).step().pages;
+        const hidden = '<section hidden><div class="reading-content"></div>' +
+            '<select id="single-pager">' + '<option></option>'.repeat(9) + '</select></section>';
+        const page = open('reader', reader.replace('<body>', '<body>' + hidden), chapter);
+        assert.deepEqual(page.step().pages, expected);
+        const template = page.document.querySelector('section[hidden]');
+        template.firstElementChild.remove();
+        assert.deepEqual(page.step().pages, expected);
+        template.removeAttribute('hidden');
+        assert.match(page.step().message, /List style/);
+    });
     test(slug + ' waits for a trailing image slot and ignores hidden and advertising slots', () => {
         const page = open('reader', reader, chapter);
         const container = page.document.querySelector('.reading-content');

@@ -159,14 +159,14 @@ internal class MangaFire(
             }
         }
 
-    private suspend fun readPage(url: String, params: JSONObject) =
-        reads.read(url, params) {
-            val first = browser.read(url, params)
-            confirmChapterDrop(params, first) {
-                checkedInfo(first, seriesPath(url) ?: throw IOException("Invalid MangaFire series link."))
-                browser.read(url, params)
-            }
+    private suspend fun readPage(url: String, params: JSONObject, history: List<SChapter> = emptyList()): JSONObject {
+        suspend fun load() = reads.read(url, params) { browser.read(url, params) }
+        val first = load()
+        return confirmChapterChange(params, first, history, String::releaseId) {
+            checkedInfo(first, seriesPath(url) ?: throw IOException("Invalid MangaFire series link."))
+            load()
         }
+    }
 
     private suspend fun catalog(url: String, page: Int): MangasPage {
         val data = readPage(url, options("catalog").put("page", page))
@@ -206,14 +206,14 @@ internal class MangaFire(
             request.put("previous", JSONArray(chapters.take(80).map { it.liveChapterPath() }))
             request.put("previousCount", chapters.size)
         }
-        var result = readPage("$baseUrl$live", request)
+        var result = readPage("$baseUrl$live", request, if (fetchChapters) chapters else emptyList())
         val cut = result.optInt("resume")
         if (checked != null && cut in 20 until chapters.size && cut <= 80 &&
             overlapsHistory(result, request.getJSONArray("previous"), chapters, cut, String::releaseId)
         ) {
             request.remove("previous")
             request.remove("previousCount")
-            result = readPage("$baseUrl$live", request)
+            result = readPage("$baseUrl$live", request, chapters)
         }
         val metadata = checkedInfo(result, path)
         val info = if (fetchDetails) parseManga(metadata, true).apply { retainIdentity(manga, path) } else manga
@@ -247,7 +247,7 @@ internal class MangaFire(
             paths.map { path -> async {
                 val query = options("series").put("chapters", fetchChapters)
                 if (fetchChapters) query.put("savedCount", saved.getValue(path).size)
-                readPage("$baseUrl$path", query)
+                readPage("$baseUrl$path", query, if (fetchChapters) saved.getValue(path) else emptyList())
             } }.awaitAll()
         }
         payloads.forEachIndexed { index, payload ->

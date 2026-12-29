@@ -51,7 +51,7 @@ def sample_asset(slug, url, page):
             headers["Referer"] = SITES[slug]["home"] + "/"
         conn.request("GET", target.path + ("?" + target.query if target.query else ""), headers=headers)
         with conn.getresponse() as response:
-            check_status(response.status)
+            check_status(response.status, response.getheader("Retry-After"))
             data = response.read(64)
             kind = image_kind(data)
             if not kind:
@@ -188,14 +188,20 @@ class Visit:
         return route.continue_()
 
     def _status(self, response):
-        if self.failed and self.failed.details["status"] == "blocked":
-            return
-        if response.request.resource_type in ("script", "xhr", "fetch") and response.status >= 400:
+        if response.request.resource_type in ("script", "xhr", "fetch", "stylesheet") and response.status >= 400:
             try:
-                if response.status == 503 and response.headers.get("retry-after"):
-                    raise Finding("blocked", "rate_limit", 503)
-                check_status(response.status)
+                check_status(response.status, response.headers.get("retry-after"))
             except Finding as problem:
+                # Optional styling failures should not redirect a check to a mirror.
+                if response.request.resource_type == "stylesheet" and problem.details["reason"] != "rate_limit":
+                    return
+                # Multiple outstanding requests can finish out of order.
+                # Keep the longest wait, even if a different refusal arrived first.
+                if self.failed and self.failed.details["status"] == "blocked":
+                    if problem.details["reason"] != "rate_limit":
+                        return
+                    if problem.details.get("retry_at", 0) < self.failed.details.get("retry_at", 0):
+                        return
                 self.failed = problem
 
     def _failed(self, request):
@@ -210,7 +216,13 @@ class Visit:
             raise self.html
         try:
             self._open()
+        except BrowserError:
+            if self.failed and self.failed.details["reason"] == "rate_limit":
+                raise self.failed
+            raise
         except Finding as problem:
+            if self.failed and self.failed.details["reason"] == "rate_limit":
+                raise self.failed
             if self.slug in DISTRICTS:
                 self.shared[self.address] = problem
             raise
@@ -222,9 +234,7 @@ class Visit:
         response = self.page.goto(self.address, wait_until="commit", timeout=18000)
         if response is None:
             raise Finding("unverified", "network")
-        if response.status == 503 and response.headers.get("retry-after"):
-            raise Finding("blocked", "rate_limit", 503)
-        check_status(response.status)
+        check_status(response.status, response.headers.get("retry-after"))
         if response.headers.get("cf-mitigated") == "challenge":
             raise Finding("blocked", "access", response.status)
         self.page.wait_for_load_state("domcontentloaded", timeout=max(1, 18000 - (monotonic() - started) * 1000))
@@ -255,6 +265,8 @@ class Visit:
             if self.page.url != self.address:
                 raise Finding("unverified", "redirect")
             raw = self.page.evaluate(script)
+            if self.failed and self.failed.details["reason"] == "rate_limit":
+                raise self.failed
             if raw is None and monotonic() < deadline:
                 # The host also reinstalls after a page replaces the script.
                 self.page.wait_for_timeout(100)

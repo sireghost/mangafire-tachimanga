@@ -9,6 +9,8 @@ import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl
 import okhttp3.Protocol
 import okhttp3.Response
@@ -443,6 +445,10 @@ private class DistrictChecks(
         check(source.getPageList(chapters.first()).map { it.imageUrl } == pages.map { it.imageUrl })
         html = reader.replace("</body>", "<select id='single-pager'>" + "<option></option>".repeat(9) + "</select></body>")
         rejects("List style") { source.getPageList(chapters.first()) }
+        val hidden = "<section hidden><div class='reading-content'></div>" +
+            "<select id='single-pager'>" + "<option></option>".repeat(9) + "</select></section>"
+        html = reader.replace("<body>", "<body>$hidden")
+        check(source.getPageList(chapters.first()).map { it.imageUrl } == pages.map { it.imageUrl })
         html = reader.replace("https://cdn.mangadistrict.com/images/first.jpg", "https://invalid.example/bad")
         rejects("page 1") { source.getPageList(chapters.first()) }
         html = "<form class='post-password-form'></form>"
@@ -462,8 +468,24 @@ private class DistrictChecks(
         }
         status = 429
         retryAfter = "1"
-        rejects("wait") { source.getLatestUpdates(1) }
+        // The older request is still in flight when the second one receives
+        // a 429. Return its expired 503 limit last without relying on a race.
+        val startedAt = requests.size
+        val original = TransportFixture.reply
+        TransportFixture.reply = { incoming ->
+            val response = original(incoming)
+            if (incoming.url.queryParameter("m_orderby") == "views") {
+                runBlocking { withTimeout(3_000) { rejects("wait") { source.getLatestUpdates(1) } } }
+                response.newBuilder().code(503).header("Retry-After", "Thu, 01 Jan 1970 00:00:00 GMT").build()
+            } else response
+        }
+        try {
+            rejects("wait") { source.getPopularManga(1) }
+        } finally {
+            TransportFixture.reply = original
+        }
         val refusedAt = requests.size
+        check(refusedAt == startedAt + 2)
         rejects("wait") { source.getPopularManga(1) }
         check(requests.size == refusedAt)
         kotlinx.coroutines.delay(1050)

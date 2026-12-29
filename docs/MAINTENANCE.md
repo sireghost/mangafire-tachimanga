@@ -18,6 +18,8 @@ The most recent live and offline summaries are separate files in `build/sitechec
 
 If the main Comix site times out or has a server outage during search, chapter loading or reading, the checker can test the other domains already supported by the extension. It stops on access blocks, rate limits and possible layout changes. A domain is recommended only when all five checks pass. The original failure stays in the report. To use a working domain, select it under **Comix domain** in the source settings. Your library stays in place.
 
+When a server returns HTTP 429 or HTTP 503 with a valid `Retry-After` delay or date, the checker shows the earliest local time to try again. It remembers the longest wait in `build/sitecheck/limits/` using only a hashed domain and a numeric deadline. Starting a new check during the wait skips that domain. Both MangaDistrict editions share one wait. A rate limit never triggers a Comix mirror check. Offline tests leave live waits alone.
+
 The first successful live sample establishes a local count for each title and chapter. Later checks flag a drop of 20% or more for review. A new release starts a separate page count. A blocked request, an offline test or a shorter list cannot replace a known higher count for the same sample.
 
 The checker also flags a change if at least 20% of the previous release links disappear, even if the total grows. It ignores reordering and changes to the text after a Comix release ID. For example, replacing two of ten releases triggers a review. The checker keeps the previous reference until the sample recovers or you reset it.

@@ -1,5 +1,16 @@
 # Changelog
 
+## Saved releases and reader fixes · 29 December 2026, second update
+
+Refresh **Browse → Extensions** and tap **Update** for each source you use. This update includes the earlier December 29 changes.
+
+- All five sources recheck an unfiltered list when at least 20% of the saved releases disappear, even if the total increases. For example, with ten releases saved, two missing links trigger a second check even when two new ones arrive. The comparison runs on the device. It ignores reordering and recognizes stable release IDs on MangaFire and Comix.
+- The check applies to editions with at least two saved releases. A second result must restore the missing links or confirm the changed set. Conflicting results stop the refresh. A confirmed removal can still affect progress and downloads.
+- **MangaFire Web 1.6.18 and Comix Web 1.6.10** allow up to five seconds for a repeated image link to change after turning a page. This also works when the site replaces the entire image element. Two pages can still use the same artwork.
+- All five readers, including **ToonGod Web 1.6.10**, ignore extra copies of the reader or its controls inside hidden sections and ad containers.
+- **MangaDistrict Web 1.6.23 and MangaDistrict Merge 1.6.9** keep the longest server-requested wait when multiple direct requests finish out of order. This prevents a refresh from contacting a busy site too soon.
+- The [Windows checker](docs/MAINTENANCE.md) honors server waits across restarts, including waits from cover and reader image requests. It shows when a live check can resume.
+
 ## Reader and library updates · 29 December 2026
 
 Refresh **Browse → Extensions** and tap **Update** for each source you use. Keep the existing store and library.

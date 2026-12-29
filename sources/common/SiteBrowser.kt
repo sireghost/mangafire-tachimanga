@@ -37,9 +37,13 @@ internal object SiteBrowser : Browser {
         val origin = ORIGINS.singleOrNull { url.startsWith("$it/") }
             ?: throw IOException("Unrecognized $DISPLAY host.")
         val path = url.removePrefix(origin).substringBefore('?')
-        options.put("origins", org.json.JSONArray(ORIGINS)).put("path", path).put("series", SERIES)
+        // Keep the caller's request unchanged so simultaneous confirmations
+        // can share the next load even if only one caller opened this page.
+        val session = JSONObject()
+        for (key in options.keys()) session.put(key, options.get(key))
+        session.put("origins", org.json.JSONArray(ORIGINS)).put("path", path).put("series", SERIES)
         val gate = if (options.getString("action") == "reader") reading else browsing
-        return gate.withPermit { open(url, options) }
+        return gate.withPermit { open(url, session) }
     }
 
     private suspend fun open(url: String, options: JSONObject): JSONObject {

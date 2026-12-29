@@ -93,6 +93,19 @@ internal suspend fun districtEditions(source: HttpSource, prefs: Map<String, Pre
         check(recovered.chapters.map { it.url } == chapters.map { it.url })
         val calls = requests.drop(beforeDrop)
         check(calls.size == 4 && calls.count { it == "/series/river-official/" } == 2)
+        // A new release replaces an older one in just one edition, with no change to the count.
+        partial = true
+        modify = { slug, html ->
+            if (partial && slug == uncensored.first) {
+                partial = false
+                html.replace("chapter-9-alt/", "chapter-9-new/")
+            } else html
+        }
+        val beforeSwap = requests.size
+        val restored = source.getMangaUpdate(title, chapters, false, true)
+        check(restored.chapters.map { it.url } == chapters.map { it.url })
+        val rechecked = requests.drop(beforeSwap)
+        check(rechecked.size == 4 && rechecked.count { it == "/series/river-uncensored/" } == 2)
         modify = { _, html -> html }
         joined()
         prefs.change("full_covers", false)

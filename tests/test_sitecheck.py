@@ -65,6 +65,28 @@ class SafetyTests(unittest.TestCase):
             api.assert_not_called()
             remote.assert_not_called()
 
+    def test_retry_after_accepts_seconds_and_http_dates_only(self):
+        from email.utils import formatdate
+
+        with patch("time.time", return_value=2_000_000_000.25):
+            for code, header, expected in (
+                (429, "120", 2_000_000_121),
+                (503, formatdate(2_000_001_000, usegmt=True), 2_000_001_000),
+                (429, "0", None),
+                (429, "-30", None),
+                (503, "9" * 8000, None),
+                (429, "https://example.invalid", None),
+                (503, formatdate(1_999_999_900, usegmt=True), None),
+            ):
+                with self.subTest(code=code, header=header[:32]):
+                    with self.assertRaises(Finding) as seen:
+                        check_status(code, header)
+                    details = seen.exception.details
+                    self.assertEqual((details["status"], details["reason"]), ("blocked", "rate_limit"))
+                    self.assertEqual(details.get("retry_at"), expected)
+                    self.assertNotIn("example.invalid", str(details))
+        check_status(200, "123")
+
     def test_title_and_chapter_paths(self):
         for slug, parent, suffix in (
             (FIRE, "/title/abc-example", "/chapter/abc-2"),
@@ -353,6 +375,109 @@ class LauncherTests(unittest.TestCase):
 
 @unittest.skipUnless(sync_playwright, "Use the site check environment for browser tests")
 class BrowserTests(unittest.TestCase):
+    def test_later_responses_cannot_shorten_a_site_limit(self):
+        from tools.sitecheck.browser import Visit
+        fake = Mock(failed=None)
+        with patch("time.time", return_value=2_000_000_000):
+            for code, duration in ((403, None), (429, "180"), (503, "20"), (500, None)):
+                response = Mock(status=code, headers={"retry-after": duration})
+                response.request.resource_type = "fetch"
+                Visit._status(fake, response)
+        self.assertEqual(fake.failed.details, {"status": "blocked", "reason": "rate_limit",
+                                              "http": 429, "retry_at": 2_000_000_180})
+
+    def test_media_retry_response_stops_without_reading_a_body(self):
+        from tools.sitecheck.browser import sample_asset
+        with patch("socket.getaddrinfo", return_value=[(0, 0, 0, "", ("8.8.8.8", 443))]), \
+                patch("http.client.HTTPSConnection") as remote:
+            conn = remote.return_value
+            conn.sock.getpeername.return_value = ("8.8.8.8", 443)
+            response = conn.getresponse.return_value.__enter__.return_value
+            response.status = 503
+            response.getheader.return_value = "300"
+            with self.assertRaises(Finding) as seen:
+                sample_asset(TOON, "https://i.tngcdn.com/example/story/001.webp", True)
+            self.assertEqual(seen.exception.details["reason"], "rate_limit")
+            self.assertIsInstance(seen.exception.details["retry_at"], int)
+            response.read.assert_not_called()
+            conn.close.assert_called_once()
+
+    def test_subresource_wait_wins_over_a_slow_navigation(self):
+        from playwright.sync_api import TimeoutError as BrowserTimeout
+        from tools.sitecheck.browser import Visit
+        fake = Mock(slug=COMIX, fixtures=None, shared={}, home=SITES[COMIX]["home"])
+
+        def delayed():
+            response = Mock(status=503, headers={"retry-after": "120"})
+            response.request.resource_type = "stylesheet"
+            Visit._status(fake, response)
+            raise BrowserTimeout("slow navigation")
+
+        fake._open.side_effect = delayed
+        with patch("time.time", return_value=2_000_000_000), self.assertRaises(Finding) as seen:
+            Visit.open(fake, "catalog", "/browse")
+        self.assertEqual(seen.exception.details.get("retry_at"), 2_000_000_120)
+
+    def test_live_waits_survive_restarts_and_cover_both_district_sources(self):
+        from tools.sitecheck.checks import check_source
+        from tools.sitecheck.__main__ import summary
+
+        limited = dict(result("reader", "blocked", "rate_limit")[FIRE], version=RELEASES[DISTRICT]["version"])
+        limited["checks"]["reader"].update(http=429, retry_at=2_000_003_600)
+        ok = dict(result(status="pass")[FIRE], version=RELEASES[MERGE]["version"])
+        with tempfile.TemporaryDirectory() as temp, patch("tools.sitecheck.checks.LIMITS", Path(temp)), \
+                patch("time.time", return_value=2_000_000_000) as now, \
+                patch("tools.sitecheck.checks.inspect", side_effect=[limited, ok, ok, ok]) as run:
+            self.assertIs(check_source(None, None, DISTRICT, {}, False), limited)
+            now.return_value += 1200
+            for slug in (MERGE, DISTRICT):
+                held = check_source(None, None, slug, {}, False)
+                self.assertEqual(held["checks"]["search"],
+                                 {"status": "blocked", "reason": "rate_limit", "retry_at": 2_000_003_600})
+                self.assertIn("until", summary(slug, held))
+                self.assertEqual(held["checks"]["reader"]["status"], "skipped")
+                self.assertEqual(held["version"], RELEASES[slug]["version"])
+            self.assertEqual(run.call_count, 1)
+            self.assertIs(check_source(None, None, FIRE, {}, False), ok)
+            self.assertIs(check_source(None, None, MERGE, {}, True), ok)
+            self.assertEqual([p.read_bytes() for p in Path(temp).iterdir()], [b"2000003600"])
+            now.return_value = 2_000_003_600
+            self.assertIs(check_source(None, None, MERGE, {}, False), ok)
+            self.assertEqual(run.call_count, 4)
+
+    def test_comix_waits_are_per_domain_and_never_trigger_a_mirror(self):
+        from tools.sitecheck.__main__ import summary
+        from tools.sitecheck.checks import check_source
+
+        def outage():
+            return dict(result("search", "unverified", "timeout")[FIRE], version=RELEASES[COMIX]["version"])
+
+        limited = result("search", "blocked", "rate_limit")[FIRE]
+        limited["checks"]["search"]["retry_at"] = 2_000_000_600
+        with tempfile.TemporaryDirectory() as temp, patch("tools.sitecheck.checks.LIMITS", Path(temp)), \
+                patch("time.time", return_value=2_000_000_000), \
+                patch("tools.sitecheck.checks.inspect", side_effect=[outage(), limited, outage(), limited]) as run:
+            for attempt in (1, 2):
+                checks = check_source(None, None, COMIX, {}, False)
+                self.assertEqual(list(checks["mirrors"]), ["comix.st"])
+                self.assertEqual(checks["mirrors"]["comix.st"]["search"]["retry_at"], 2_000_000_600)
+                self.assertIn("comix.st search blocked (rate limit until ", summary(COMIX, checks))
+                self.assertEqual(run.call_count, attempt + 1)
+            self.assertIs(check_source(None, None, COMIX, {}, False), limited)
+            self.assertNotIn("mirrors", check_source(None, None, COMIX, {}, False))
+            self.assertEqual(run.call_count, 4)
+            self.assertEqual(len(list(Path(temp).iterdir())), 2)
+
+    def test_invalid_and_expired_waits_do_not_hide_live_results(self):
+        from tools.sitecheck.checks import saved_limit
+        with tempfile.TemporaryDirectory() as temp, patch("time.time", return_value=2_000_000_000):
+            target = Path(temp) / "limit"
+            for raw in (b"", b"not a time", b"2000000000", b"2000000001.5", b"9999999999", b"9" * 8000):
+                target.write_bytes(raw)
+                self.assertEqual(saved_limit(target), 0)
+            target.write_bytes(b"2000000001")
+            self.assertEqual(saved_limit(target), 2_000_000_001)
+
     def test_parser_messages_distinguish_page_numbers_from_access_blocks(self):
         from tools.sitecheck.browser import parser_error
 
@@ -410,6 +535,7 @@ class BrowserTests(unittest.TestCase):
             fake.page.wait_for_load_state.assert_not_called()
         fake.page.goto.assert_called_with(fake.address, wait_until="commit", timeout=18000)
 
+    @patch("tools.sitecheck.checks.saved_limit", lambda _: 0)
     def test_comix_checks_mirrors_only_for_transport_problems(self):
         from tools.sitecheck.__main__ import exit_code, summary
         from tools.sitecheck.checks import check_source

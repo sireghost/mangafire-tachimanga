@@ -17,30 +17,64 @@ private fun JSONObject.resultSize(saved: Int): Int {
     return if (cut in 20 until saved && cut <= 80 && count >= 20) count + saved - cut else -1
 }
 
-private fun JSONObject.releaseLinks(): Set<String> {
+private inline fun JSONObject.releaseLinks(id: (String) -> String): Set<String> {
     val packed = optJSONArray("chapterUrls")
     val rows = if (packed == null) getJSONArray("chapters") else null
-    val links = hashSetOf<String>()
-    for (i in 0 until chapterCount(this)) {
+    val size = packed?.length() ?: requireNotNull(rows).length()
+    val links = HashSet<String>(size)
+    for (i in 0 until size) {
         val url = packed?.getString(i) ?: requireNotNull(rows).getJSONObject(i).getString("url")
-        if (url.isBlank() || !links.add(url)) throw IOException("The chapter list is inconsistent. Please retry.")
+        if (url.isBlank()) throw IOException("The chapter list contains a blank link. Please retry.")
+        if (!links.add(id(url))) throw IOException("The website repeated a release. Refresh the list.")
     }
     return links
 }
 
-// A transient but apparently complete list can make the host delete saved
-// releases. Recheck a drop of 20% or more once, per edition. Empty results,
-// access failures and intentional display filters keep their existing handling.
-internal inline fun confirmChapterDrop(request: JSONObject, first: JSONObject, readAgain: () -> JSONObject): JSONObject {
-    val saved = request.optInt("savedCount")
+// Compare only the replaced prefix of an incremental response. A normal
+// refresh leaves the older links in place and may prepend new releases.
+// In that case the aligned suffix proves enough links survived without a set.
+private inline fun JSONObject.missingAtLeast(history: List<SChapter>, limit: Int, id: (String) -> String): Boolean {
+    val end = optInt("resume").takeIf { it > 0 } ?: history.size
+    if (end < limit) return false
+    val packed = optJSONArray("chapterUrls")
+    val rows = if (packed == null) getJSONArray("chapters") else null
+    val size = packed?.length() ?: requireNotNull(rows).length()
+    if (end - size >= limit) return true
+    var changed = maxOf(0, end - size)
+    for (i in 0 until minOf(size, end)) {
+        val index = size - i - 1
+        val url = packed?.getString(index) ?: requireNotNull(rows).getJSONObject(index).getString("url")
+        if (url != history[end - i - 1].url && ++changed >= limit) break
+    }
+    if (changed < limit) return false
+
+    // A reordered list or a renamed slug can still contain every release.
+    val links = releaseLinks(id)
+    var missing = 0
+    for (i in 0 until end) if (id(history[i].url) !in links && ++missing >= limit) return true
+    return false
+}
+
+// New releases can conceal a temporary loss even when the total increases.
+// Compare the saved links locally, once per edition. A second response must
+// restore the saved releases or agree on the new set. Never send these IDs
+// to the WebView, persist them, or use chapter numbers as identifiers.
+internal inline fun confirmChapterChange(
+    request: JSONObject,
+    first: JSONObject,
+    history: List<SChapter>,
+    id: (String) -> String,
+    readAgain: () -> JSONObject,
+): JSONObject {
+    val saved = history.size
     if (saved < 2 || request.optBoolean("mergeDuplicates") || request.optBoolean("preferVolumes")) return first
     val count = first.resultSize(saved)
-    if (count < 1 || count * 5L > saved * 4L) return first
+    if (count < 1 || !first.missingAtLeast(history, (saved + 4) / 5, id)) return first
     val second = readAgain()
     val confirmed = second.resultSize(saved)
-    if (confirmed >= saved) return second
+    if (confirmed >= saved && !second.missingAtLeast(history, 1, id)) return second
     if (confirmed != count || second.optInt("resume") != first.optInt("resume") ||
-        second.releaseLinks() != first.releaseLinks())
+        second.releaseLinks(id) != first.releaseLinks(id))
         throw IOException("The website returned different chapter lists. Please retry.")
     return second
 }

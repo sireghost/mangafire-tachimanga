@@ -45,6 +45,8 @@ Fast refresh may miss a change confined to older pages until the next full scan.
 
 When a title or release address changes, matching site IDs let the extension open the new link while keeping the saved address for reading progress.
 
+With duplicate merging off and at least two saved releases, a refresh rechecks the list once if at least 20% of the saved links disappear. Reordering and renaming releases with the same site IDs do not trigger this check. Conflicting lists stop the refresh.
+
 The source uses Tachimanga’s WebView for the catalog and reader. It follows numbered controls for both single pages and long strips, waits for slow images and checks that every numbered page is present. Tachimanga receives the image links supplied by Comix. If a reader fails, reopen the chapter to request fresh links. If the site shows verification, open it in WebView and complete any required check. If a specific domain is unavailable, choose another in source settings.
 
 ## Developer check

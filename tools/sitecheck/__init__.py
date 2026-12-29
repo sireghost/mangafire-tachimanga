@@ -1,12 +1,16 @@
 """A single, read-only check of the signed extensions in this checkout."""
 
+from datetime import timezone
+from email.utils import parsedate_to_datetime
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
 import subprocess
 import tempfile
+import time
 from urllib.parse import urlsplit
 import zipfile
 
@@ -37,9 +41,34 @@ def require(condition, reason):
         raise Finding("review", reason)
 
 
-def check_status(code):
-    if code in (401, 403, 407, 429, 451):
-        raise Finding("blocked", "rate_limit" if code == 429 else "access", code)
+def retry_deadline(value):
+    """Convert a Retry-After header to a UTC timestamp. Never keep raw header text."""
+    if not isinstance(value, str) or not 1 <= len(value) <= 80:
+        return None
+    value = value.strip()
+    now = time.time()
+    if re.fullmatch(r"[0-9]{1,10}", value):
+        delay = int(value)
+        return math.ceil(now + delay) if 0 < delay <= 2**31 - 1 else None
+    try:
+        date = parsedate_to_datetime(value)
+        if date.tzinfo is None:
+            date = date.replace(tzinfo=timezone.utc)
+        until = int(date.timestamp())
+        return until if now < until <= now + 2**31 - 1 else None
+    except (ValueError, TypeError, OverflowError, OSError):
+        return None
+
+
+def check_status(code, retry_after=None):
+    if code == 429 or (code == 503 and retry_after):
+        issue = Finding("blocked", "rate_limit", code)
+        until = retry_deadline(retry_after)
+        if until:
+            issue.details["retry_at"] = until
+        raise issue
+    if code in (401, 403, 407, 451):
+        raise Finding("blocked", "access", code)
     if code >= 500 or code in (408, 425):
         raise Finding("unverified", "server", code)
     if code not in (200, 206):

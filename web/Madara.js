@@ -219,11 +219,13 @@ function makeSiteReader(options, dom) {
     }
 
     function reader() {
-        const root = one('.reading-content') || one('#reading-content');
+        const omitted = 'noscript, .ads, .ad, [hidden]';
+        const active = selector => all(selector).find(node => !node.closest(omitted));
+        const root = active('.reading-content') || active('#reading-content');
         if (!root || attr(root, 'aria-busy') === 'true') return wait('reader');
         const pages = [];
         for (const img of root.querySelectorAll('.page-break, .page-break img, img.wp-manga-chapter-img, img[id^="image-"]')) {
-            if (img.closest('noscript, .ads, .ad, [hidden]') || attr(img, 'id') === 'image-99999') continue;
+            if (img.closest(omitted) || attr(img, 'id') === 'image-99999') continue;
             if (img.tagName !== 'IMG') {
                 // A trailing page slot may be present before its image element.
                 if (img.firstElementChild?.tagName !== 'IMG' && !one('img, .ads, .ad, [hidden], noscript', img))
@@ -239,7 +241,7 @@ function makeSiteReader(options, dom) {
             if (id && Number(id[1]) !== pages.length) return wait('complete page sequence');
             pages.push(src);
         }
-        const pager = one('#single-pager');
+        const pager = active('#single-pager');
         if (pager && all('option', pager).length > pages.length)
             return error('The website returned a single page. Select List style in WebView and try again.');
         if (!pages.length) return wait('page images');

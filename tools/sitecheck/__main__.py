@@ -37,6 +37,8 @@ def summary(slug, report):
             extra = f"{row['missing']} of {row['previous']} previous release links missing"
         if row.get("http") and row["status"] != "pass":
             extra += f" HTTP {row['http']}"
+        if row.get("retry_at"):
+            extra += " until " + datetime.fromtimestamp(row["retry_at"]).astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
         return f"{stage} {row['status']}" + (f" ({extra})" if extra else "")
     title = SITES[slug]["name"] + " " + report["version"]
     checks = " | ".join(line(stage, row) for stage, row in report["checks"].items())
@@ -45,7 +47,13 @@ def summary(slug, report):
         lines.append("  All five checks passed on " + report["working_mirror"] +
                      ". Choose it under Comix domain if needed. No migration is required.")
     elif report.get("mirrors"):
-        lines.append("  No alternative Comix domain was fully verified.")
+        waits = [(domain, stage, row) for domain, checks in report["mirrors"].items()
+                 for stage, row in checks.items() if row.get("reason") == "rate_limit"]
+        if waits:
+            for domain, stage, row in waits:
+                lines.append("  " + domain + " " + line(stage, row))
+        else:
+            lines.append("  No alternative Comix domain was fully verified.")
     return "\n".join(lines)
 
 

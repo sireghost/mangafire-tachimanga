@@ -18,11 +18,11 @@ Open **Browse → Extensions**, enable **English** and **Multi**, then pull down
 
 | Extension and guide | Version | Language filter | What it offers |
 | --- | --- | --- | --- |
-| [MangaFire Web](src/README.md) | 1.6.17 | Multi | Seven languages, detailed search filters and separate official and unofficial releases |
-| [Comix Web](sources/comixweb/README.md) | 1.6.9 | English | Three domains, group filters and saved links across domain changes |
-| [MangaDistrict Web](sources/mangadistrictweb/README.md) | 1.6.22 | English | A separate listing for every edition |
-| [MangaDistrict Merge](sources/mangadistrictmergeweb/README.md) | 1.6.8 | English | One chapter list for matching editions, with a choice under **Scanlators** |
-| [ToonGod Web](sources/toongodweb/README.md) | 1.6.9 | English | Alternative title search, cover size controls and checks for missing pages |
+| [MangaFire Web](src/README.md) | 1.6.18 | Multi | Seven languages, detailed search filters and separate official and unofficial releases |
+| [Comix Web](sources/comixweb/README.md) | 1.6.10 | English | Three domains, group filters and saved links across domain changes |
+| [MangaDistrict Web](sources/mangadistrictweb/README.md) | 1.6.23 | English | A separate listing for every edition |
+| [MangaDistrict Merge](sources/mangadistrictmergeweb/README.md) | 1.6.9 | English | One chapter list for matching editions, with a choice under **Scanlators** |
+| [ToonGod Web](sources/toongodweb/README.md) | 1.6.10 | English | Alternative title search, cover size controls and checks for missing pages |
 
 MangaDistrict Web and Merge can stay installed together. Merge checks the exact title and author, plus the artist when available. It keeps original chapter links so you can choose between editions.
 
@@ -30,7 +30,7 @@ MangaDistrict Web and Merge can stay installed together. Merge checks the exact 
 
 - **No update showing?** Check the installed version against the table. GitHub can take several minutes to refresh. Reopen **Browse → Extensions** and check the language filters before changing the store.
 - **Moving a library?** Back up first. Follow [Tachimanga’s migration guide](https://tachimanga.app/help/guides/source-migration.html), put your preferred source and language first and review matches. For a full-catalog search, use **All ratings**. Downloads do not transfer.
-- **Refresh says the chapter lists differ?** A website returned conflicting results after a large drop in releases. Check the listing in WebView and try again later. A confirmed removal on the website can still remove a chapter from your library.
+- **Refresh says the chapter lists differ?** At least 20% of the saved releases for an edition were missing and a second check gave conflicting results. This can happen even when new releases keep the count the same. Check the listing in WebView and try again later. A confirmed removal on the website can still remove a chapter from your library.
 - **Hiding duplicate chapters?** Comix and MangaFire keep distinct releases by default. Back up before enabling duplicate merging. Hidden releases can lose progress or download records when Tachimanga refreshes.
 - **Blurry cover?** If the source offers **Full-size covers**, enable it and refresh the title. The website’s available images and Tachimanga’s cache limit the visible resolution.
 

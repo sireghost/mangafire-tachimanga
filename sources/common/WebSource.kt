@@ -54,17 +54,20 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
             }
         }
 
-    private suspend fun readPage(url: String, options: JSONObject) =
-        reads.read(url, options, SERIES != "series" || saved.webView) {
-            val transport = browser
-            val first = transport.read(url, options)
-            confirmChapterDrop(options, first) {
-                val expected = titlePath(url) ?: throw IOException("Invalid $name title address.")
-                if (!sameTitle(expected, titlePath(first.getJSONObject("info").getString("url"))))
-                    throw IOException("Unexpected $name series change.")
-                transport.read(url, options)
-            }
+    private suspend fun readPage(url: String, options: JSONObject, history: List<SChapter> = emptyList()): JSONObject {
+        val transport = browser
+        val webView = SERIES != "series" || saved.webView
+        suspend fun load() = reads.read(url, options, webView) { transport.read(url, options) }
+        val first = load()
+        return confirmChapterChange(options, first, history, { urlValue ->
+            if (IS_COMIX) urlValue.comixId() ?: urlValue else urlValue.trimEnd('/')
+        }) {
+            val expected = titlePath(url) ?: throw IOException("Invalid $name title address.")
+            if (!sameTitle(expected, titlePath(first.getJSONObject("info").getString("url"))))
+                throw IOException("Unexpected $name series change.")
+            load()
         }
+    }
 
     /** Merge only exact-title candidates whose series metadata confirms the same work. */
     private suspend fun mergeExactTitles(items: List<SManga>): List<SManga> {
@@ -280,14 +283,15 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
             options.put("previous", JSONArray(chapters.take(80).map { it.currentChapter() })).put("previousCount", chapters.size)
         }
         val url = baseUrl + manga.currentTitle(regularPath)
-        var payload = readPage(url, options)
+        val history = if (fetchChapters && !merge) chapters else emptyList()
+        var payload = readPage(url, options, history)
         val cut = payload.optInt("resume")
         if (stamp != null && cut in 20 until chapters.size && cut <= 80 &&
             overlapsHistory(payload, options.getJSONArray("previous"), chapters, cut) { it.comixId() ?: it }
         ) {
             options.remove("previous")
             options.remove("previousCount")
-            payload = readPage(url, options)
+            payload = readPage(url, options, history)
         }
         val info = payload.getJSONObject("info")
         val returnedPath = titlePath(info.getString("url"))
@@ -337,9 +341,9 @@ internal class WebSource(private val supplied: Browser? = null) : HttpSource(), 
         val payloads = ready ?: coroutineScope {
             paths.map { path -> async {
                 val options = request("series").put("chapters", fetchChapters)
-                if (fetchChapters && chapters.isNotEmpty())
-                    options.put("savedCount", chapters.count { it.url.startsWith(path) })
-                readPage(baseUrl + path, options)
+                val history = if (fetchChapters) chapters.filter { it.url.startsWith(path) } else emptyList()
+                if (fetchChapters && chapters.isNotEmpty()) options.put("savedCount", history.size)
+                readPage(baseUrl + path, options, history)
             } }.awaitAll()
         }
         val editions = payloads.mapIndexed { index, payload ->

@@ -49,7 +49,12 @@ private class District(private val source: WebSource) : Browser {
             val next = if (seconds != null && seconds in 1..Int.MAX_VALUE.toLong())
                 System.currentTimeMillis() + seconds * 1000 else response.headers.getDate("Retry-After")?.time
             if (next != null) {
-                retryAt.set(next)
+                // Requests can finish out of order. An older response with
+                // a shorter or expired wait must not clear an active limit.
+                var previous = retryAt.get()
+                while (next > previous && !retryAt.compareAndSet(previous, next)) {
+                    previous = retryAt.get()
+                }
                 checkRetryTime()
             }
         }
@@ -233,6 +238,7 @@ private val CHAPTER_DATE_TEXT = QueryParser.parse(".chapter-release-date, time")
 private val CHAPTER_GROUP = QueryParser.parse(".chapter-scanlator, .mtp-ch-group, .chapter-translator")
 private val VOLUME_LIST = QueryParser.parse(".mtp-ch-list[data-count]")
 private val READER_ROOT = QueryParser.parse(".reading-content")
+private val READER_ID = QueryParser.parse("#reading-content")
 private val READER_SLOT = QueryParser.parse(".page-break")
 private val OMIT_READER = QueryParser.parse("noscript, .ads, .ad, [hidden]")
 private val READER_IMAGES = QueryParser.parse(".page-break, .page-break img, img.wp-manga-chapter-img, img[id^=image-]")
@@ -373,7 +379,8 @@ private fun series(doc: Document, requestPath: String, fetchChapters: Boolean, f
 }
 
 private fun reader(doc: Document): JSONObject {
-    val root = doc.selectFirst(READER_ROOT) ?: doc.getElementById("reading-content")
+    fun active(selector: Evaluator) = doc.select(selector).firstOrNull { it.closest(OMIT_READER) == null }
+    val root = active(READER_ROOT) ?: active(READER_ID)
         ?: throw IOException("No reader found. Try opening the chapter in WebView.")
     if (root.attr("aria-busy") == "true") throw IOException("MangaDistrict is still loading this chapter. Please retry.")
     val pages = JSONArray()
@@ -393,7 +400,7 @@ private fun reader(doc: Document): JSONObject {
             throw IOException("MangaDistrict returned an incomplete sequence of pages. Please retry.")
         pages.put(url)
     }
-    if ((doc.selectFirst(SINGLE_PAGER)?.select(PAGER_OPTIONS)?.size ?: 0) > pages.length())
+    if ((active(SINGLE_PAGER)?.select(PAGER_OPTIONS)?.size ?: 0) > pages.length())
         throw IOException("MangaDistrict returned a single page. Select List style in WebView and try again.")
     if (pages.length() == 0) throw IOException("This chapter has no readable pages.")
     return JSONObject().put("pages", pages)

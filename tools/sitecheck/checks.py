@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 import tempfile
+import time
 from time import monotonic
 
 from playwright.sync_api import Error as BrowserError, TimeoutError as BrowserTimeout
@@ -14,6 +15,7 @@ from . import (COMIX, DISTRICT, DISTRICTS, FIRE, MERGE, RELEASES, ROOT, SITES, S
 from .browser import Visit, sample_asset
 
 
+LIMITS = ROOT / "build/sitecheck/limits"
 SAMPLES = {
     FIRE: "/title/z19zw-look-back-fujimoto-tatsuki", COMIX: "/title/ke7jv-look-back",
     DISTRICT: "/series/solo-leveling/", MERGE: "/series/solo-leveling/", TOON: "/webtoon/solo-leveling/",
@@ -226,15 +228,55 @@ def connection_issue(checks):
                checks[stage]["status"] == "unverified" for stage in ("search", "chapters", "reader"))
 
 
+def saved_limit(target):
+    """Only accept an unexpired numeric deadline. Discard invalid local state."""
+    try:
+        with target.open("rb") as saved:
+            data = saved.read(11)
+    except FileNotFoundError:
+        return 0
+    if data.isdigit() and len(data) <= 10:
+        until = int(data)
+        now = time.time()
+        if now < until <= now + 2**31:
+            return until
+    return 0
+
+
+def inspect_live(browser, packages, slug, shared, *, mirror=None):
+    # The two MangaDistrict sources share an origin. Comix domains are separate.
+    origin = mirror or SITES[slug]["home"]
+    target = LIMITS / (hashlib.sha256(origin.encode()).hexdigest() + ".txt")
+    until = saved_limit(target)
+    if until:
+        stages = {name: {"status": "skipped"} for name in STAGES}
+        stages["search"] = {"status": "blocked", "reason": "rate_limit", "retry_at": until}
+        return {"version": RELEASES[slug]["version"], "checks": stages}
+
+    report = inspect(browser, packages, slug, shared, mirror=mirror)
+    now = time.time()
+    until = max((row["retry_at"] for row in report["checks"].values()
+                 if row.get("reason") == "rate_limit" and type(row.get("retry_at")) is int
+                 and now < row["retry_at"] <= now + 2**31), default=0)
+    if until and until > saved_limit(target):
+        LIMITS.mkdir(exist_ok=True, parents=True)
+        with tempfile.NamedTemporaryFile(dir=LIMITS, delete=False) as out:
+            out.write(str(until).encode("ascii"))
+        os.replace(out.name, target)
+    return report
+
+
 def check_source(browser, packages, slug, shared, offline):
     """Keep the original result. Recommend a mirror only if all five steps work."""
-    result = inspect(browser, packages, slug, shared, fixtures_for(slug) if offline else None)
-    if offline or slug != COMIX or not connection_issue(result["checks"]):
+    if offline:
+        return inspect(browser, packages, slug, shared, fixtures_for(slug))
+    result = inspect_live(browser, packages, slug, shared)
+    if slug != COMIX or not connection_issue(result["checks"]):
         return result
     result["mirrors"] = {}
     for mirror in SITES[COMIX]["mirrors"]:
         # A fresh context isolates cookies. Never forward a user search or library data.
-        checks = inspect(browser, packages, slug, {}, mirror=mirror)["checks"]
+        checks = inspect_live(browser, packages, slug, {}, mirror=mirror)["checks"]
         domain = mirror.removeprefix("https://")
         result["mirrors"][domain] = checks
         if all(checks[key]["status"] == "pass" for key in STAGES):

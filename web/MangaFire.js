@@ -360,17 +360,17 @@ function makeMangaFireReader(options) {
     function reader() {
         if (options.path && (!chapterId(options.path) || chapterId(location.pathname) !== chapterId(options.path)))
             return error('MangaFire opened a different chapter. Please check the link in WebView.');
-        const root = one('.reader');
+        const root = readerNode('.reader');
         if (!root || attr(root, 'aria-busy') === 'true') return wait('reader');
-        const firstControl = one('.reader-progress__segment', root);
+        const firstControl = readerNode('.reader-progress__segment', root);
         const countMatch = attr(firstControl, 'aria-label').match(/of\s+([\d,]+)/i);
         // Most readers advertise the total on each button. Avoid collecting
         // thousands of controls and strip holders on every progress tick.
-        const controls = () => all('.reader-progress__segment', root);
-        const holders = () => all('.reader-page', root);
+        const controls = () => Array.from(readerNodes('.reader-progress__segment', root));
+        const holders = () => readerNodes('.reader-page', root);
         const total = Number(countMatch?.[1].replace(/,/g, '')) || (firstControl && controls().length) ||
-            all('.swiper-slide:not(.reader-swiper__end)', root).length ||
-            (one('.reader-ending', root) && holders().length);
+            readerNodes('.swiper-slide:not(.reader-swiper__end)', root).length ||
+            (readerNode('.reader-ending', root) && holders().length);
         if (!total) return wait('reader');
         if (total > 5000) return error('MangaFire returned an invalid page count.');
         if (pageCount && total !== pageCount) return error('The page count changed. Please reopen this chapter.');
@@ -384,7 +384,7 @@ function makeMangaFireReader(options) {
         }
         const candidates = root.querySelectorAll('img.reader-page__image, .reader-page img[alt^="Page "]');
         const pageNumber = image => {
-            if (image.closest('noscript, [hidden], .ad, .ads')) return 0;
+            if (image.closest(ignoredReader)) return 0;
             const alt = attr(image, 'alt');
             if (!image.classList.contains('reader-page__image') && !/^Page \d+$/.test(alt)) return 0;
             return Number(alt.match(/Page\s+(\d+)/i)?.[1]);
@@ -403,7 +403,7 @@ function makeMangaFireReader(options) {
         pageCount = total;
         const control = n => {
             if (!firstControl) return null;
-            const labeled = one('.reader-progress__segment[data-label="' + n + '"]', root);
+            const labeled = readerNode('.reader-progress__segment[data-label="' + n + '"]', root);
             if (labeled) return labeled;
             // Some readers expose only aria-label, including reversed controls.
             const buttons = controls();
@@ -413,15 +413,15 @@ function makeMangaFireReader(options) {
         };
         for (const image of candidates) {
             const index = pageNumber(image);
-            if (!(index >= 1 && index <= total) || readerPages.collected(image, index)) continue;
+            if (!(index >= 1 && index <= total) || readerPages.collected(index)) continue;
             const url = asset(attr(image, 'data-original')) || asset(attr(image, 'data-original-src')) ||
                 asset(attr(image, 'data-src')) ||
                 asset(attr(image, 'data-lazy-src')) || responsiveImage(image, asset)?.url ||
                 asset(attr(image, 'src')) || asset(image.currentSrc);
-            if (url) readerPages.record(image, index, url.href);
+            if (url) readerPages.record(index, url.href);
         }
         return readerPages.advance(total, () => {
-            const active = one('.reader-progress__segment--active', root);
+            const active = readerNode('.reader-progress__segment--active', root);
             return Number(attr(active, 'data-label') || attr(active, 'aria-label').match(/^Page\s+(\d+)/i)?.[1]);
         }, n => {
             const button = control(n);

@@ -4,6 +4,37 @@ import { test } from 'node:test';
 // Exercise each signed reader through its own DOM and normal controls. Advance
 // a virtual clock so even very slow loads need no network access or real delay.
 export function checkReaderTiming(name, open) {
+    for (const copy of ['reader', 'progress controls']) {
+        test(name + ' ignores hidden copies of the ' + copy, () => {
+            const {bar, step, expected} = open(9, 4);
+            const root = bar.closest('.reader, .rpage');
+            const wrapper = bar.ownerDocument.createElement('section');
+            wrapper.setAttribute('hidden', '');
+            if (copy === 'reader') {
+                wrapper.appendChild(root.cloneNode(false));
+                root.before(wrapper);
+            } else {
+                const controls = bar.cloneNode(true);
+                controls.removeAttribute('id');
+                controls.firstElementChild.setAttribute('aria-label',
+                    name === 'Comix' ? 'Go to page 99' : 'Page 1 of 99');
+                for (const button of controls.children) button.addEventListener('click', () =>
+                    assert.fail('Hidden controls must never receive navigation'));
+                wrapper.appendChild(controls);
+                bar.before(wrapper);
+            }
+            for (let i = 0; i < 15; i++) {
+                const result = step(250);
+                if (result.state === 'done') {
+                    assert.deepEqual(result.pages, expected);
+                    return;
+                }
+                assert.equal(result.state, 'wait');
+            }
+            assert.fail('the active reader never completed');
+        });
+    }
+
     test(name + ' tracks reused slots through already collected neighbors', () => {
         const {bar, render, step, expected} = open(10, 6);
         render(6, 1);
@@ -68,6 +99,63 @@ export function checkReaderTiming(name, open) {
         assert.equal(step(100).state, 'wait');
         assert.equal(step(1200).state, 'wait');
         assert.deepEqual(step(3900).pages, [expected[0], expected[1], expected[1]]);
+        assert.equal(current, 1);
+    });
+
+    test(name + ' waits when the reader replaces the slot but initially copies the old image', () => {
+        const {bar, render, step, expected} = open(4, 1);
+        render(1, 0);
+        const buttons = Array.from(bar.children, old => old.cloneNode(true));
+        bar.replaceChildren(...buttons);
+        let current = 1;
+        const node = () => bar.parentElement.querySelector('img');
+        function replace() {
+            const old = node().closest('[data-page]') || node();
+            old.replaceWith(old.cloneNode(true));
+            node().setAttribute('alt', 'Page ' + current);
+            node().closest('[data-page]')?.setAttribute('data-page', current);
+        }
+        buttons.forEach((button, i) => button.addEventListener('click', () => {
+            current = i + 1;
+            replace();
+        }));
+        step(0);
+        step(200);
+        for (const n of [2, 3, 4]) {
+            assert.equal(current, n);
+            assert.equal(step(100).state, 'wait');
+            replace();
+            assert.equal(step(450).state, 'wait');
+            assert.equal(current, n);
+            node().setAttribute('src', expected[n - 1]);
+            const result = step(100);
+            if (n === 4) assert.deepEqual(result.pages, expected);
+            else assert.equal(result.state, 'wait');
+        }
+        assert.equal(current, 1);
+    });
+
+    test(name + ' accepts simultaneous duplicates and bounds the wait across repeated remounts', () => {
+        const {bar, render, step, expected} = open(3, 1);
+        render(1, 1);
+        const first = bar.parentElement.querySelector('[alt="Page 1"]');
+        const second = bar.parentElement.querySelector('[alt="Page 2"]');
+        second.setAttribute('src', expected[0]);
+        const buttons = Array.from(bar.children, old => old.cloneNode(true));
+        bar.replaceChildren(...buttons);
+        let current = 1;
+        buttons.forEach((button, i) => button.addEventListener('click', () => { current = i + 1; }));
+        step(0);
+        assert.equal(current, 3);
+        first.setAttribute('alt', 'Page 3');
+        first.closest('[data-page]')?.setAttribute('data-page', 3);
+        assert.equal(step(100).state, 'wait');
+        for (let poll = 0; poll < 4; poll++) {
+            const old = bar.parentElement.querySelector('[alt="Page 3"]');
+            old.replaceWith(old.cloneNode(true));
+            assert.equal(step(1000).state, 'wait');
+        }
+        assert.deepEqual(step(1000).pages, [expected[0], expected[0], expected[0]]);
         assert.equal(current, 1);
     });
 

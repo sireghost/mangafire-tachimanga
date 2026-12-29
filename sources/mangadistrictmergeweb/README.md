@@ -42,7 +42,7 @@ If two editions share the same label, the chapter list adds a distinguishing suf
 
 Both direct loading and WebView can reuse complete chapter lists from the credit check for one first open within 30 seconds. In WebView, the visible release count must match every row. If any list is incomplete, the search can finish with the title details and the extension loads the chapters on open.
 
-A saved refresh checks every contributing series again. If one edition loses at least 20% of its releases, the extension checks that edition a second time. An empty saved edition, conflicting short lists or conflicting credits stop the refresh. Check the listings in WebView and try again later.
+A saved refresh checks every contributing series again. If at least 20% of an edition’s saved releases disappear, the extension rechecks just that edition once. This works even if new chapters take their place. An empty saved edition, conflicting release lists or conflicting credits stop the refresh. Check the listings in WebView and try again later.
 
 ## Settings
 

@@ -267,12 +267,12 @@ function makeSiteReader(options, dom) {
     let pageCount = 0, pendingCount = 0, countSince = 0, verifiedControls = false;
     const pageNumber = el => Number((attr(el, 'aria-label').match(/^Go to page (\d+)$/i) || [])[1]);
     function reader() {
-        const root = one('.rpage');
-        const main = root && one('.rpage-main', root);
+        const root = readerNode('.rpage');
+        const main = root && readerNode('.rpage-main', root);
         if (!main || attr(root, 'aria-busy') === 'true' || attr(main, 'aria-busy') === 'true') return wait('reader');
-        const controls = root.querySelectorAll('.rpage-progress__seg[aria-label]');
+        const controls = readerNodes('.rpage-progress__seg[aria-label]', root);
         const strip = main.classList.contains('rpage-main--long-strip');
-        const holders = strip ? main.querySelectorAll('.rpage-page[data-page]') : null;
+        const holders = strip ? readerNodes('.rpage-page[data-page]', main) : null;
         const total = controls.length || holders?.length;
         // Both normal and right-to-left progress bars have a fast path.
         const button = n => {
@@ -289,8 +289,7 @@ function makeSiteReader(options, dom) {
             // A strip resumed near the end can contain just pages 8–11
             // before the controls arrive. Its four slots are not a total.
             const seen = controls.length ? null : new Set();
-            for (const slot of holders || main.querySelectorAll('.rpage-page[data-page]')) {
-                if (slot.closest('noscript, [hidden], .ad, .ads')) continue;
+            for (const slot of holders || readerNodes('.rpage-page[data-page]', main)) {
                 const n = Number(attr(slot, 'data-page'));
                 if (n > total) return wait('complete page list');
                 if (seen) {
@@ -324,24 +323,24 @@ function makeSiteReader(options, dom) {
         // A long strip can contain hundreds of empty slots. Only inspect
         // images that the reader has actually mounted in those slots.
         for (const img of main.querySelectorAll('img.rpage-page__img, .rpage-page[data-page] img[alt^="Page "]')) {
-            if (img.closest('noscript, [hidden], .ad, .ads')) continue;
+            if (img.closest(ignoredReader)) continue;
             const holder = img.closest('.rpage-page[data-page]');
             if (!holder || !main.contains(holder)) continue;
             const n = Number(attr(holder, 'data-page'));
-            if (!Number.isInteger(n) || n < 1 || n > total || pages.collected(img, n)) continue;
+            if (!Number.isInteger(n) || n < 1 || n > total || pages.collected(n)) continue;
             const label = /^Page\s+(\d+)$/i.exec(attr(img, 'alt'));
             if (label ? Number(label[1]) !== n : !img.classList.contains('rpage-page__img')) continue;
             const url = image(img);
             if (url === null) return error('Unrecognized page address on page ' + n + '.');
-            if (url) pages.record(img, n, url);
+            if (url) pages.record(n, url);
         }
-        return pages.advance(total, () => pageNumber(one('.rpage-progress__seg.is-active', root)), n => {
+        return pages.advance(total, () => pageNumber(readerNode('.rpage-progress__seg.is-active', root)), n => {
             const control = button(n);
             if (control) {
                 if (!enabled(control)) return false;
                 control.click();
             } else {
-                const slot = one('.rpage-page[data-page="' + n + '"]', main);
+                const slot = readerNode('.rpage-page[data-page="' + n + '"]', main);
                 if (!slot?.scrollIntoView) return false;
                 slot.scrollIntoView({block: 'center'});
             }

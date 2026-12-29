@@ -242,7 +242,8 @@ private val READER_ID = QueryParser.parse("#reading-content")
 private val READER_SLOT = QueryParser.parse(".page-break")
 private val OMIT_READER = QueryParser.parse("noscript, .ads, .ad, [hidden]")
 private val READER_IMAGES = QueryParser.parse(".page-break, .page-break img, img.wp-manga-chapter-img, img[id^=image-]")
-private val READER_CONTENT = QueryParser.parse("img, .ads, .ad, [hidden], noscript")
+private val READER_CONTENT = QueryParser.parse("img, .ads, .ad, [hidden]")
+private val NOSCRIPT = QueryParser.parse("noscript")
 private val SINGLE_PAGER = QueryParser.parse("#single-pager")
 private val PAGER_OPTIONS = QueryParser.parse("option")
 private data class ChapterData(val url: String, val name: String, val date: String, val scanlator: String)
@@ -386,8 +387,13 @@ private fun reader(doc: Document): JSONObject {
     val pages = JSONArray()
     for (img in root.select(READER_IMAGES)) {
         if (img.closest(OMIT_READER) != null || img.id() == "image-99999") continue
+        if (img.attr("aria-busy") == "true")
+            throw IOException("MangaDistrict is still loading page ${pages.length() + 1}. Please retry.")
         if (img.normalName() != "img") {
-            if (img.firstElementChild()?.normalName() != "img" && img.selectFirst(READER_CONTENT) == null)
+            // Jsoup parses images inside noscript. They cannot establish that
+            // the visible page has loaded, especially at the end of a chapter.
+            if (img.firstElementChild()?.normalName() != "img" &&
+                img.select(READER_CONTENT).none { it.closest(NOSCRIPT) == null })
                 throw IOException("Missing image on page ${pages.length() + 1}. Please retry.")
             continue
         }

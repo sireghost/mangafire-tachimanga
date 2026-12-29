@@ -149,6 +149,30 @@ export function madaraCases(open, slug, path, chapter, series, reader) {
         assert.equal(page.step().state, 'wait');
     });
 
+    test(slug + ' waits for a live last page when only a noscript fallback is present', () => {
+        const page = open('reader', reader, chapter);
+        const expected = page.step().pages;
+        const slot = page.document.createElement('div');
+        slot.className = 'page-break';
+        slot.innerHTML = '<noscript><img id="image-3" src="/fallback.webp"></noscript>';
+        page.document.querySelector('.reading-content').appendChild(slot);
+        assert.equal(page.step().state, 'wait');
+        slot.innerHTML += '<picture><img id="image-3" data-src="/final.webp"></picture>';
+        assert.deepEqual(page.step().pages, [...expected, page.location.origin + '/final.webp']);
+    });
+
+    test(slug + ' waits while a page or its slot is still loading', () => {
+        const page = open('reader', reader, chapter);
+        const expected = page.step().pages;
+        const img = page.document.querySelector('#image-1');
+        for (const node of [img, img.closest('.page-break')]) {
+            node.setAttribute('aria-busy', 'true');
+            assert.equal(page.step().state, 'wait');
+            node.setAttribute('aria-busy', 'false');
+            assert.deepEqual(page.step().pages, expected);
+        }
+    });
+
     test(slug + ' uses fresh counts, credits and metadata after a delayed list', () => {
         const page = open('series', series, path);
         const list = page.document.querySelector(listSelector);

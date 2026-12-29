@@ -441,6 +441,15 @@ private class DistrictChecks(
         val trailing = "<div class='page-break'><span class='loader'></span></div>"
         html = reader.replace("<div hidden", "$trailing<div hidden")
         rejects("page 4") { source.getPageList(chapters.first()) }
+        val fallback = "<noscript><img id='image-3' src='/fallback.webp'></noscript>"
+        html = reader.replace("<div hidden", "<div class='page-break'>$fallback</div><div hidden")
+        rejects("page 4") { source.getPageList(chapters.first()) }
+        html = html.replace(fallback, fallback + "<picture><img id='image-3' data-src='/final.webp'></picture>")
+        check(source.getPageList(chapters.first()).map { it.imageUrl } == pages.map { it.imageUrl } + "$home/final.webp")
+        for (element in listOf("class=\"page-break\"", "id=\"image-0\"")) {
+            html = reader.replaceFirst(element, "$element aria-busy='true'")
+            rejects("page 1") { source.getPageList(chapters.first()) }
+        }
         html = reader.replace("<div hidden", "<div class='page-break ad'></div><div hidden")
         check(source.getPageList(chapters.first()).map { it.imageUrl } == pages.map { it.imageUrl })
         html = reader.replace("</body>", "<select id='single-pager'>" + "<option></option>".repeat(9) + "</select></body>")

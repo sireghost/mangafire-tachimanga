@@ -21,12 +21,21 @@ function makePageWindow(wait, done) {
     const images = new Map();
     const seen = new Map();
     const pending = new Map();
+    const loading = new Set();
     let turn = 0;
     let settling = false;
     let first = 1, missing = 1, goal = 0, target = 0;
     let ahead = null, measuredAgain = false, observeUntil = 0;
     const retryDelays = [500, 3000, 5000];
     let attempts = 0, sent = 0, latency = 50;
+
+    function needsImage(number, image) {
+        if (images.has(number)) return false;
+        // A busy slot may already contain a valid-looking preview URL.
+        if (!image.closest('[aria-busy="true"]')) return true;
+        loading.add(number);
+        return false;
+    }
 
     function record(number, url) {
         // A reader may relabel an image, or replace its entire slot with
@@ -54,6 +63,8 @@ function makePageWindow(wait, done) {
             if (Number.isInteger(current) && current > 0 && current <= total) first = current;
         }
         while (missing <= total && images.has(missing)) missing++;
+        const busy = loading.has(missing);
+        loading.clear();
         if (missing > total) {
             if (target) move(first);
             return done({pages: Array.from({length: total}, (_, i) => images.get(i + 1))});
@@ -69,8 +80,10 @@ function makePageWindow(wait, done) {
         const center = target || first;
         const initial = !target && images.size <= 1;
         const gap = target > missing && goal === missing && images.has(target);
-        if (initial || gap) {
-            if (!observeUntil) observeUntil = now + 150;
+        // Give a busy page time to finish, then allow navigation in case
+        // this page only loads when selected. Ignore unrelated busy slots.
+        if (initial || gap || busy) {
+            if (!observeUntil) observeUntil = now + (busy ? 1000 : 150);
             if (now < observeUntil) return wait(progress, 80);
         }
         if (ahead === null && images.has(center)) {
@@ -122,5 +135,5 @@ function makePageWindow(wait, done) {
         attempts++;
         return wait(progress, Math.max(35, Math.min(180, Math.round(latency * 0.75))));
     }
-    return {collected: number => images.has(number), record, advance};
+    return {needsImage, record, advance};
 }

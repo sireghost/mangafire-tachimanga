@@ -327,7 +327,7 @@ function makeSiteReader(options, dom) {
             const holder = img.closest('.rpage-page[data-page]');
             if (!holder || !main.contains(holder)) continue;
             const n = Number(attr(holder, 'data-page'));
-            if (!Number.isInteger(n) || n < 1 || n > total || pages.collected(n)) continue;
+            if (!Number.isInteger(n) || n < 1 || n > total || !pages.needsImage(n, img)) continue;
             const label = /^Page\s+(\d+)$/i.exec(attr(img, 'alt'));
             if (label ? Number(label[1]) !== n : !img.classList.contains('rpage-page__img')) continue;
             const url = image(img);

@@ -226,9 +226,12 @@ function makeSiteReader(options, dom) {
         const pages = [];
         for (const img of root.querySelectorAll('.page-break, .page-break img, img.wp-manga-chapter-img, img[id^="image-"]')) {
             if (img.closest(omitted) || attr(img, 'id') === 'image-99999') continue;
+            if (attr(img, 'aria-busy') === 'true') return wait('page ' + (pages.length + 1));
             if (img.tagName !== 'IMG') {
-                // A trailing page slot may be present before its image element.
-                if (img.firstElementChild?.tagName !== 'IMG' && !one('img, .ads, .ad, [hidden], noscript', img))
+                // A noscript fallback can arrive before the real image. A missing
+                // last page has no following page number to expose the gap.
+                if (img.firstElementChild?.tagName !== 'IMG' &&
+                    !all('img, .ads, .ad, [hidden]', img).some(node => !node.closest('noscript')))
                     return wait('page ' + (pages.length + 1));
                 continue;
             }

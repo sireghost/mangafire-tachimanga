@@ -413,7 +413,7 @@ function makeMangaFireReader(options) {
         };
         for (const image of candidates) {
             const index = pageNumber(image);
-            if (!(index >= 1 && index <= total) || readerPages.collected(index)) continue;
+            if (!(index >= 1 && index <= total) || !readerPages.needsImage(index, image)) continue;
             const url = asset(attr(image, 'data-original')) || asset(attr(image, 'data-original-src')) ||
                 asset(attr(image, 'data-src')) ||
                 asset(attr(image, 'data-lazy-src')) || responsiveImage(image, asset)?.url ||

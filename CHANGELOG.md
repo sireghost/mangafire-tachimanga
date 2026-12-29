@@ -1,5 +1,12 @@
 # Changelog
 
+## Late reader images · 29 December 2026, third update
+
+Refresh **Browse → Extensions** and tap **Update**. The update includes the earlier December 29 fixes. If a chapter ended early, reopen it online to request its page list again.
+
+- **MangaDistrict Web 1.6.24, MangaDistrict Merge 1.6.10 and ToonGod Web 1.6.11** check the last page even when the website has only supplied a fallback image for browsers with JavaScript disabled. WebView waits for the page to load. MangaDistrict’s direct mode asks you to retry an incomplete response.
+- **MangaFire Web 1.6.19 and Comix Web 1.6.11** skip temporary image links while the site marks the page as loading. If the page needs to be selected before it loads, the reader can still navigate to it.
+
 ## Saved releases and reader fixes · 29 December 2026, second update
 
 Refresh **Browse → Extensions** and tap **Update** for each source you use. This update includes the earlier December 29 changes.

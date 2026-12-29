@@ -4,6 +4,42 @@ import { test } from 'node:test';
 // Exercise each signed reader through its own DOM and normal controls. Advance
 // a virtual clock so even very slow loads need no network access or real delay.
 export function checkReaderTiming(name, open) {
+    for (const owner of ['image', 'slot']) {
+        test(name + ' ignores a temporary URL while a page ' + owner + ' is busy', () => {
+            const {bar, render, step, expected} = open(3, 2);
+            render(2, 1);
+            const img = bar.parentElement.querySelector('img[alt="Page 2"]');
+            const loading = owner === 'image' ? img : img.parentElement;
+            loading.setAttribute('aria-busy', 'true');
+            img.setAttribute('src', expected[1] + '?preview=1');
+            let clicks = 0;
+            for (const button of bar.children) button.addEventListener('click', () => ++clicks);
+            assert.equal(step(0).state, 'wait');
+            assert.equal(step(600).state, 'wait');
+            assert.equal(clicks, 0);
+            loading.setAttribute('aria-busy', 'false');
+            img.setAttribute('src', expected[1]);
+            assert.deepEqual(step(100).pages, expected);
+        });
+    }
+
+    test(name + ' can visit a busy page that needs navigation to load', () => {
+        const {bar, render, step, expected} = open(3, 2);
+        render(2, 1);
+        const img = bar.parentElement.querySelector('img[alt="Page 1"]');
+        img.setAttribute('aria-busy', 'true');
+        img.setAttribute('src', expected[0] + '?preview=1');
+        for (let i = 0; i < 15; i++) {
+            const result = step(200);
+            if (result.state === 'done') {
+                assert.deepEqual(result.pages, expected);
+                return;
+            }
+            assert.equal(result.state, 'wait');
+        }
+        assert.fail('Navigation never resumed');
+    });
+
     for (const copy of ['reader', 'progress controls']) {
         test(name + ' ignores hidden copies of the ' + copy, () => {
             const {bar, step, expected} = open(9, 4);
